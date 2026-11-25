@@ -1,0 +1,72 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Jotr",
+  "version": "1.0.0",
+  "identifier": "app.jotr.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "capture",
+        "title": "Jotr",
+        "url": "index.html",
+        "width": 620,
+        "height": 460,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "center": true,
+        "shadow": true,
+        "dragDropEnabled": false
+      },
+      {
+        "label": "dashboard",
+        "title": "Jotr",
+        "url": "index.html",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 760,
+        "minHeight": 520,
+        "visible": false,
+        "center": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://qnimg.localhost; connect-src ipc: http://ipc.localhost http://qnimg.localhost",
+      "devCsp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Jotr",
+    "shortDescription": "Your thoughts, one keystroke away.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "template": "./windows/installer.nsi",
+        "installerIcon": "icons/icon.ico"
+      }
+    },
+    "longDescription": "Jotr is a lightweight Windows notes app: press a shortcut anywhere, jot it down, and get back to work."
+  }
+}

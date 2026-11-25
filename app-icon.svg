@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Jotr app icon: white "J." on a dark rounded square. Same geometry as src/components/JotrMark.tsx. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262626"/>
+      <stop offset="1" stop-color="#161616"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(48 48) scale(9.28)">
+    <rect x="0" y="0" width="100" height="100" rx="22" fill="url(#bg)"/>
+    <rect x="0.5" y="0.5" width="99" height="99" rx="21.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+    <g transform="translate(2.25 -1.25)">
+      <path d="M53 27 V58 A12 12 0 0 1 29 58" fill="none" stroke="#F4F4F4" stroke-width="11"/>
+      <circle cx="66" cy="69.5" r="6" fill="#F4F4F4"/>
+    </g>
+  </g>
+</svg>
