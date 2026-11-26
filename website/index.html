@@ -3,22 +3,130 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Jotr: catch it before it's gone</title>
+    <title>Jotr: Quick Notes for Windows, One Keystroke Away</title>
     <meta
       name="description"
-      content="Jotr is a tiny Windows notepad that pops up with one shortcut, takes your thought, and gets out of the way. Free, offline, no account."
+      content="Jotr is a free Windows 10 & 11 notepad that pops up with Alt + X, saves your thought in seconds, and stays out of the way. Offline, private, no account."
     />
+    <!-- Production URL: if the site is hosted elsewhere, update it here and in
+         og:url, og:image, the JSON-LD below, robots.txt, sitemap.xml and llms.txt. -->
+    <link rel="canonical" href="https://jotr.pflabs.in/" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="author" content="Probably Fine Labs" />
+    <meta name="application-name" content="Jotr" />
+    <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#efe2d6" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+
+    <!-- Icons -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Social sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Jotr" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://jotr.pflabs.in/" />
     <meta property="og:title" content="Jotr: catch it before it's gone" />
     <meta
       property="og:description"
       content="Press Alt + X anywhere on Windows, jot it down, and get back to work. Free, offline, no account."
     />
-    <meta property="og:type" content="website" />
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%233d263c'/%3E%3Cg transform='translate(2.25 -1.25)'%3E%3Cpath d='M53 27 V58 A12 12 0 0 1 29 58' fill='none' stroke='%23faf3ec' stroke-width='11'/%3E%3Ccircle cx='66' cy='69.5' r='6' fill='%23d38fdb'/%3E%3C/g%3E%3C/svg%3E"
+    <meta property="og:image" content="https://jotr.pflabs.in/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Jotr logo with the headline 'Catch it before it's gone' and sticky notes"
     />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Jotr: catch it before it's gone" />
+    <meta
+      name="twitter:description"
+      content="Press Alt + X anywhere on Windows, jot it down, and get back to work. Free, offline, no account."
+    />
+    <meta name="twitter:image" content="https://jotr.pflabs.in/og-image.png" />
+
+    <!-- Structured data for search engines -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://www.pflabs.in/#org",
+            "name": "Probably Fine Labs",
+            "alternateName": "PF Labs",
+            "url": "https://www.pflabs.in"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://jotr.pflabs.in/#website",
+            "url": "https://jotr.pflabs.in/",
+            "name": "Jotr",
+            "inLanguage": "en",
+            "publisher": { "@id": "https://www.pflabs.in/#org" }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://jotr.pflabs.in/#app",
+            "name": "Jotr",
+            "description": "A lightweight Windows tray app for capturing notes instantly with a global keyboard shortcut. Notes are stored locally, with no account or cloud.",
+            "url": "https://jotr.pflabs.in/",
+            "image": "https://jotr.pflabs.in/og-image.png",
+            "applicationCategory": "ProductivityApplication",
+            "operatingSystem": "Windows 10, Windows 11",
+            "softwareVersion": "1.0.0",
+            "downloadUrl": "https://github.com/dev-akshai-jayaraj/jotr/releases/latest",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "featureList": [
+              "Global shortcut (Alt + X) opens a floating note popup",
+              "Colour tags with Alt + 1-9",
+              "Dashboard with search, tag filters, sorting and pinning",
+              "Rich text and pasted images",
+              "Export to PDF, Word and Markdown",
+              "Local SQLite storage, works fully offline",
+              "Automatic backups before upgrades"
+            ],
+            "publisher": { "@id": "https://www.pflabs.in/#org" }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is Jotr really free?",
+                "acceptedAnswer": { "@type": "Answer", "text": "Yes. No subscription, no trial, no account." }
+              },
+              {
+                "@type": "Question",
+                "name": "What if Alt + X is already taken?",
+                "acceptedAnswer": { "@type": "Answer", "text": "If Windows or another app already owns the shortcut, Jotr switches to Ctrl + Shift + Q and tells you. You can pick any shortcut you like in Settings." }
+              },
+              {
+                "@type": "Question",
+                "name": "Does it sync to the cloud?",
+                "acceptedAnswer": { "@type": "Answer", "text": "No. Everything stays on your PC, in %APPDATA%\\Jotr by default, or a folder you choose during install. Nothing is uploaded anywhere." }
+              },
+              {
+                "@type": "Question",
+                "name": "Will an update delete my notes?",
+                "acceptedAnswer": { "@type": "Answer", "text": "No. Your notes live in their own folder, separate from the app. The installer never removes it, and Jotr makes a backup automatically before upgrading its database." }
+              },
+              {
+                "@type": "Question",
+                "name": "Does it slow my PC down?",
+                "acceptedAnswer": { "@type": "Answer", "text": "Jotr is built to be light. It waits quietly in the tray using very little memory, and opens only when you press the shortcut." }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -158,12 +266,28 @@
       }
       .brand {
         display: inline-flex;
-        align-items: baseline;
-        gap: 0;
+        align-items: center;
+        gap: 11px;
         text-decoration: none;
         font-family: var(--serif);
         font-size: 34px;
         line-height: 1;
+      }
+      .brand .mark {
+        width: 36px;
+        height: 36px;
+        flex-shrink: 0;
+        border-radius: 8px;
+        box-shadow:
+          0 6px 14px rgba(22, 22, 22, 0.22),
+          0 1px 2px rgba(22, 22, 22, 0.2);
+        transition: transform 0.35s var(--spring);
+      }
+      .brand:hover .mark {
+        transform: rotate(-8deg) scale(1.06);
+      }
+      .brand .word {
+        padding-bottom: 3px;
       }
       .brand b {
         color: var(--violet);
@@ -1005,13 +1129,13 @@
         position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 10px;
-        padding: 11px 20px 11px 18px;
+        gap: 8px;
+        padding: 8px 13px 9px 15px;
         border-radius: 999px;
         text-decoration: none;
         background: linear-gradient(180deg, #221c20, #110d10);
         color: #fff;
-        font-size: 15px;
+        font-size: 13px;
         letter-spacing: -0.01em;
         box-shadow:
           inset 0 1px 0 rgba(255, 255, 255, 0.09),
@@ -1083,8 +1207,8 @@
         font-weight: 700;
       }
       .pf-badge .spin {
-        width: 18px;
-        height: 18px;
+        width: 15px;
+        height: 15px;
         transition: filter 0.3s;
       }
       .pf-badge:hover .spin,
@@ -1101,14 +1225,14 @@
       .pf-badge .arr {
         width: 0;
         opacity: 0;
-        margin-left: -6px;
+        margin-left: -5px;
         transition:
           width 0.3s var(--ease),
           opacity 0.3s,
           margin 0.3s;
       }
       .pf-badge:hover .arr {
-        width: 14px;
+        width: 12px;
         opacity: 0.7;
         margin-left: 0;
       }
@@ -1450,11 +1574,30 @@
     </style>
   </head>
   <body>
+    <!-- Jotr mark, defined once and reused by the nav and footer. Same geometry as app-icon.svg. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="jotr-mark-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#262626" />
+          <stop offset="1" stop-color="#161616" />
+        </linearGradient>
+      </defs>
+      <symbol id="jotr-mark" viewBox="0 0 100 100">
+        <rect width="100" height="100" rx="22" fill="url(#jotr-mark-bg)" />
+        <g transform="translate(2.25 -1.25)">
+          <path d="M53 27 V58 A12 12 0 0 1 29 58" fill="none" stroke="#F4F4F4" stroke-width="11" />
+          <circle cx="66" cy="69.5" r="6" fill="#F4F4F4" />
+        </g>
+      </symbol>
+    </svg>
     <a class="skip" href="#how">Skip to content</a>
 
     <header class="nav" id="nav">
       <div class="wrap">
-        <a class="brand" href="#top" aria-label="Jotr home">Jotr<b>.</b></a>
+        <a class="brand" href="#top" aria-label="Jotr home"
+          ><svg class="mark" aria-hidden="true"><use href="#jotr-mark" /></svg
+          ><span class="word">Jotr<b>.</b></span></a
+        >
         <nav aria-label="Main">
           <ul class="nav-links">
             <li><a href="#how">How it works</a></li>
@@ -2046,7 +2189,10 @@
     <footer>
       <div class="wrap foot">
         <div class="foot-l">
-          <a class="brand" href="#top">Jotr<b>.</b></a>
+          <a class="brand" href="#top" aria-label="Jotr, back to top"
+            ><svg class="mark" aria-hidden="true"><use href="#jotr-mark" /></svg
+            ><span class="word">Jotr<b>.</b></span></a
+          >
           <span class="tag">your thoughts, one keystroke away.</span>
         </div>
         <nav aria-label="Footer">
@@ -2067,7 +2213,7 @@
             rel="noopener"
             aria-label="Made by Probably Fine Labs, opens pflabs.in in a new tab"
           >
-            <span class="by">Made by</span>
+            <span class="by">Made at</span>
             <svg class="spin" viewBox="0 0 20 20" aria-hidden="true">
               <circle
                 cx="10"
