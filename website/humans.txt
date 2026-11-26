@@ -1,0 +1,9 @@
+/* TEAM */
+Made at: Probably Fine Labs
+Site: https://www.pflabs.in
+
+/* SITE */
+Last update: 2026-11-26
+Product: Jotr, quick notes for Windows
+Standards: HTML, CSS, JavaScript (no build step)
+Fonts: Instrument Serif, Caveat, Inter (Google Fonts)

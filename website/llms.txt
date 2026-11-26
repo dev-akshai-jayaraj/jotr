@@ -1,0 +1,18 @@
+# Jotr
+
+> Jotr is a free, lightweight Windows 10/11 tray app for capturing notes instantly. Press Alt + X from any app, type a note, press Ctrl + Enter, and you're back to work. Notes are stored locally in SQLite; there is no account, cloud sync or tracking. Made by Probably Fine Labs.
+
+## Key facts
+
+- Platform: Windows 10 and Windows 11 (desktop, system tray)
+- Price: free
+- Version: 1.0.0
+- Default shortcut: Alt + X (falls back to Ctrl + Shift + Q if taken; configurable)
+- Storage: local SQLite database in %APPDATA%\Jotr (or a folder chosen at install); works fully offline
+- Features: floating capture popup, colour tags (Alt + 1-9), dashboard with search, tag filters, sorting and pinning, rich text and pasted images, export to PDF, Word and Markdown, backups, light/dark and colour themes, never discards unsaved drafts silently
+
+## Links
+
+- [Website](https://jotr.pflabs.in/)
+- [Download](https://github.com/dev-akshai-jayaraj/jotr/releases/latest)
+- [Probably Fine Labs](https://www.pflabs.in)
