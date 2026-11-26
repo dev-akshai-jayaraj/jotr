@@ -415,6 +415,15 @@
       html.js .note.intro {
         opacity: 0;
       }
+      /* Hide fonted hero text until the real fonts are in, so nothing
+         renders in a fallback face and then swaps (see start() in JS). */
+      html.js:not(.ready) .hero-copy,
+      html.js:not(.ready) .brand {
+        opacity: 0;
+      }
+      .brand {
+        transition: opacity 0.4s;
+      }
       .n1 {
         --x: 4%;
         --y: 7%;
@@ -2208,10 +2217,32 @@
           });
           setTimeout(() => $("#dragHint").classList.add("show"), 2100);
         }
-        const start = () => requestAnimationFrame(burst);
-        document.fonts && document.fonts.ready
-          ? document.fonts.ready.then(start)
-          : addEventListener("load", start);
+        // Start the intro once the hero's fonts have actually loaded
+        // (fonts.ready alone can resolve before they're even requested),
+        // or after 1.2s so a slow connection never leaves a blank hero.
+        let started = false;
+        const start = () => {
+          if (started) return;
+          started = true;
+          requestAnimationFrame(() => {
+            burst(); // queues the animations first...
+            document.documentElement.classList.add("ready"); // ...then unhides, in the same frame
+          });
+        };
+        if (document.fonts && document.fonts.load) {
+          Promise.all(
+            [
+              '400 1em "Instrument Serif"',
+              'italic 400 1em "Instrument Serif"',
+              "500 1em Caveat",
+              "400 1em Inter",
+              "600 1em Inter",
+            ].map((f) => document.fonts.load(f)),
+          ).then(start, start);
+          setTimeout(start, 1200);
+        } else {
+          addEventListener("load", start);
+        }
 
         /* ---------- draggable notes ---------- */
         let z = 10;
