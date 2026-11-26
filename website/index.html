@@ -2301,6 +2301,12 @@
         const $$ = (s, el = document) => [...el.querySelectorAll(s)];
         $("#yr").textContent = new Date().getFullYear();
 
+        /* A reload should open at the hero, not jump to the old scroll spot
+           (which lands mid-heading while the intro is still animating).
+           Links with a #hash still go to their section. */
+        if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+        if (!location.hash) scrollTo({ top: 0, left: 0, behavior: "instant" });
+
         /* nav shadow */
         const nav = $("#nav");
         const onScroll = () => nav.classList.toggle("scrolled", scrollY > 10);
