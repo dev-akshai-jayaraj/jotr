@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy these three values from Partner Center > your app > Product management > Product identity. They must match exactly or the upload is rejected.",
+  "IdentityName": "REPLACE_WITH_Package/Identity/Name",
+  "Publisher": "REPLACE_WITH_Package/Identity/Publisher",
+  "PublisherDisplayName": "REPLACE_WITH_Package/Properties/PublisherDisplayName"
+}

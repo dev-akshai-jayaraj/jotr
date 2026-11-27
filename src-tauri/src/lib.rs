@@ -1,3 +1,4 @@
+mod autostart;
 mod commands;
 mod database;
 mod error;
@@ -19,9 +20,6 @@ use services::settings::{self as store, KEY_ONBOARDED, KEY_SHORTCUT, KEY_SHORTCU
 use shortcuts::{display, DEFAULT_SHORTCUT};
 use state::{AppPaths, AppState};
 
-/// Passed by the Windows startup entry so we know to stay in the tray.
-const BACKGROUND_ARG: &str = "--background";
-
 pub fn run() {
     let app = tauri::Builder::default()
         // Must be first: a second launch focuses the running instance instead.
@@ -37,7 +35,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND_ARG])))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![autostart::BACKGROUND_ARG])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // Serves note images to the webview: qnimg://<file> -> http://qnimg.localhost/<file>
@@ -175,7 +173,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
     // Started by the user (not by Windows startup), or the first-run tour
     // hasn't been seen yet: show the dashboard (which hosts the tour).
-    if !onboarded || !std::env::args().any(|a| a == BACKGROUND_ARG) {
+    if !onboarded || !autostart::launched_at_startup() {
         windows::show_dashboard(&handle, None);
     }
 

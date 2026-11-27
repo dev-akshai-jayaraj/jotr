@@ -18,7 +18,7 @@ npm install
 npm run tauri dev       # run in development (opens the dashboard; the tray icon appears)
 npm run tauri build     # release build + NSIS installer in src-tauri/target/release/bundle/nsis/
 cd src-tauri; cargo test  # backend unit tests
-npm run build:store     # Microsoft Store installer (bundles WebView2 offline); see store/GUIDE.md
+npm run build:msix      # Microsoft Store package (.msix); see store/GUIDE.md
 ```
 
 ## How it works
