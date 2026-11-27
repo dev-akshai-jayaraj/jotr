@@ -18,6 +18,7 @@ npm install
 npm run tauri dev       # run in development (opens the dashboard; the tray icon appears)
 npm run tauri build     # release build + NSIS installer in src-tauri/target/release/bundle/nsis/
 cd src-tauri; cargo test  # backend unit tests
+npm run build:store     # Microsoft Store installer (bundles WebView2 offline); see store/GUIDE.md
 ```
 
 ## How it works
@@ -67,5 +68,7 @@ where you can choose another shortcut. A shortcut is shown as active only if Win
 
 ### Startup
 
-Release builds enable "Start with Windows" on first launch (passing `--background`, so the app
-stays in the tray). Dev builds don't register themselves. Toggle it in Settings.
+"Start with Windows" is only turned on with the user's consent: the last step of the first-run
+tour has a checkbox for it (pre-ticked in release builds), and Settings has a toggle. When enabled,
+Windows starts Jotr with `--background`, so it stays in the tray. Microsoft Store policy 10.2.8
+requires this consent.
