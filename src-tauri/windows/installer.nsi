@@ -380,6 +380,9 @@ Function PageLeaveReinstall
       ExecWait '$R1' $0
     ${Else}
       ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+      ${If} $4 == "" ; Jotr: installed by 1.0.0 under the old publisher name
+        ReadRegStr $4 SHCTX "Software\Jotr\${PRODUCTNAME}" ""
+      ${EndIf}
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
@@ -1053,6 +1056,7 @@ Section Uninstall
 
     ; Jotr: forget the data-folder setting. The notes folder itself is never deleted.
     DeleteRegValue HKCU "Software\Jotr" "DataDir"
+    DeleteRegKey SHCTX "Software\Jotr\${PRODUCTNAME}" ; install location saved by 1.0.0
     DeleteRegKey /ifempty HKCU "Software\Jotr"
     DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
@@ -1075,6 +1079,10 @@ SectionEnd
 
 Function RestorePreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+  ; Jotr: 1.0.0 was published as "Jotr", so its location is under Software\Jotr\Jotr.
+  ${If} $4 == ""
+    ReadRegStr $4 SHCTX "Software\Jotr\${PRODUCTNAME}" ""
+  ${EndIf}
   StrCmp $4 "" +2 0
     StrCpy $INSTDIR $4
 FunctionEnd

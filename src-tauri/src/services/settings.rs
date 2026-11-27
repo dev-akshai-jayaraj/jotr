@@ -5,7 +5,6 @@ use crate::error::AppResult;
 pub const KEY_SHORTCUT: &str = "shortcut";
 pub const KEY_THEME: &str = "theme";
 pub const KEY_CAPTURE_BEHAVIOR: &str = "capture_behavior";
-pub const KEY_AUTOSTART_INITIALIZED: &str = "autostart_initialized";
 pub const KEY_SHORTCUT_NOTICE: &str = "shortcut_notice_shown_for";
 /// Present once the first-run app tour has been finished or skipped.
 pub const KEY_ONBOARDED: &str = "onboarded";
