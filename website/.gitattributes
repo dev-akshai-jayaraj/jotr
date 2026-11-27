@@ -1,0 +1,4 @@
+# index.html has a CSP-hashed inline script; CRLF line endings would change its hash.
+*.html text eol=lf
+*.js text eol=lf
+_headers text eol=lf
