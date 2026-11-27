@@ -52,7 +52,10 @@
     "targets": [
       "nsis"
     ],
-    "publisher": "Jotr",
+    "publisher": "Probably Fine Labs",
+    "copyright": "© 2026 Probably Fine Labs",
+    "homepage": "https://jotr.pflabs.in",
+    "category": "Productivity",
     "shortDescription": "Your thoughts, one keystroke away.",
     "icon": [
       "icons/32x32.png",

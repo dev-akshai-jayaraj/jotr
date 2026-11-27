@@ -1,6 +1,6 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_autostart::ManagerExt;
+use crate::autostart;
 
 use crate::error::{AppError, AppResult};
 use crate::services::backup::{self, BackupInfo};
@@ -37,7 +37,7 @@ fn build(app: &AppHandle, state: &AppState) -> AppResult<SettingsDto> {
         active_shortcut: status.active,
         shortcut_error: status.error,
         using_fallback: status.using_fallback,
-        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        autostart: autostart::is_enabled(app),
         theme: store::get_or(&conn, KEY_THEME, "system")?,
         capture_behavior: store::get_or(&conn, KEY_CAPTURE_BEHAVIOR, "close")?,
         data_dir: state.paths.root.display().to_string(),
@@ -86,11 +86,10 @@ pub fn set_shortcut(app: AppHandle, state: State<'_, AppState>, shortcut: String
     broadcast(&app, &state)
 }
 
+/// Async so the Windows StartupTask call (MSIX builds) doesn't block the UI thread.
 #[tauri::command]
-pub fn set_autostart(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> AppResult<SettingsDto> {
-    let launcher = app.autolaunch();
-    let result = if enabled { launcher.enable() } else { launcher.disable() };
-    result.map_err(|e| AppError::Other(format!("Could not update the Windows startup setting: {e}")))?;
+pub async fn set_autostart(app: AppHandle, state: State<'_, AppState>, enabled: bool) -> AppResult<SettingsDto> {
+    autostart::set(&app, enabled)?;
     log::info!("Autostart set to {enabled}");
     broadcast(&app, &state)
 }

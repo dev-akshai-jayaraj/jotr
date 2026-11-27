@@ -7,8 +7,11 @@ import { CheckIcon, NotesIcon, PinIcon, SearchIcon, TagIcon } from "./Icons";
 
 interface Props {
   settings: Settings;
-  /** Called when the tour ends. `tryIt` = user chose "Start capturing". */
-  onFinish: (tryIt: boolean) => void;
+  /**
+   * Called when the tour ends. `tryIt` = user chose "Start capturing".
+   * `autostart` = the user's answer on the last step, or null if they skipped before reaching it.
+   */
+  onFinish: (tryIt: boolean, autostart: boolean | null) => void;
 }
 
 /** First-run walkthrough. ←/→ or Enter to move, Esc to skip. */
@@ -16,6 +19,9 @@ export function AppTour({ settings, onFinish }: Props) {
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState<"left" | "right">("right");
   const [triedShortcut, setTriedShortcut] = useState(false);
+  // Launch at startup needs the user's consent (Microsoft Store policy 10.2.8).
+  // Suggested on in release builds; dev builds shouldn't register themselves.
+  const [autostart, setAutostart] = useState(settings.autostart || import.meta.env.PROD);
   const nextRef = useRef<HTMLButtonElement>(null);
 
   const shortcut = displayShortcut(settings.activeShortcut);
@@ -134,13 +140,25 @@ export function AppTour({ settings, onFinish }: Props) {
       title: "Always ready, always private",
       body: (
         <>
-          <p>Jotr lives in the system tray and starts with Windows, so it's ready whenever you are.</p>
+          <p>Jotr lives in the system tray, so it's ready whenever you are.</p>
           <p className="mt-3">
             Your notes stay on this computer, with backups you control in <b>Settings</b>. No account, no cloud.
           </p>
+          <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-ink-200 px-3.5 py-3 text-sm dark:border-ink-700">
+            <input
+              type="checkbox"
+              checked={autostart}
+              onChange={(e) => setAutostart(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-accent-500"
+            />
+            <span>
+              <span className="font-medium text-ink-900 dark:text-ink-100">Start Jotr when Windows starts</span>
+              <span className="block text-ink-500">So your shortcut works right after you sign in. You can change this in Settings.</span>
+            </span>
+          </label>
         </>
       ),
-      art: <PrivateArt />,
+      art: <PrivateArt autostart={autostart} />,
     },
   ];
 
@@ -159,14 +177,14 @@ export function AppTour({ settings, onFinish }: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight" || (e.key === "Enter" && !(e.target instanceof HTMLButtonElement))) {
         e.preventDefault();
-        if (last) onFinish(false);
+        if (last) onFinish(false, autostart);
         else go(step + 1);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         go(step - 1);
       } else if (e.key === "Escape") {
         e.preventDefault();
-        onFinish(false);
+        onFinish(false, last ? autostart : null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -218,7 +236,7 @@ export function AppTour({ settings, onFinish }: Props) {
 
           <div className="mt-6 flex items-center gap-2">
             {!last && (
-              <button type="button" className="btn-ghost -ml-2 text-ink-500!" onClick={() => onFinish(false)} title="You can replay the tour from Settings">
+              <button type="button" className="btn-ghost -ml-2 text-ink-500!" onClick={() => onFinish(false, null)} title="You can replay the tour from Settings">
                 Skip tour
               </button>
             )}
@@ -230,10 +248,10 @@ export function AppTour({ settings, onFinish }: Props) {
               )}
               {last ? (
                 <>
-                  <button type="button" className="btn-secondary" onClick={() => onFinish(false)}>
+                  <button type="button" className="btn-secondary" onClick={() => onFinish(false, autostart)}>
                     Go to dashboard
                   </button>
-                  <button ref={nextRef} type="button" className="btn-primary" onClick={() => onFinish(true)}>
+                  <button ref={nextRef} type="button" className="btn-primary" onClick={() => onFinish(true, autostart)}>
                     Start capturing
                   </button>
                 </>
@@ -460,7 +478,7 @@ function DashboardArt() {
   );
 }
 
-function PrivateArt() {
+function PrivateArt({ autostart }: { autostart: boolean }) {
   return (
     <div className="flex flex-col items-center">
       {/* taskbar with tray icon */}
@@ -488,9 +506,11 @@ function PrivateArt() {
         <span className="flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] text-ivory/80">
           <TagIcon width={10} height={10} /> Backups
         </span>
-        <span className="flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] text-ivory/80">
-          <CheckIcon width={10} height={10} /> Starts with Windows
-        </span>
+        {autostart && (
+          <span className="flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] text-ivory/80">
+            <CheckIcon width={10} height={10} /> Starts with Windows
+          </span>
+        )}
       </div>
     </div>
   );

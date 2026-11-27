@@ -29,6 +29,7 @@ thiserror = "2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+windows = { version = "0.62", features = ["ApplicationModel", "ApplicationModel_Activation", "Foundation", "Win32_Foundation", "Win32_Storage_Packaging_Appx"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -40,9 +40,16 @@ export function Dashboard() {
   useEffect(() => {
     if (settings && !settings.onboarded) setTourHidden(false); // replay requested
   }, [settings?.onboarded]); // eslint-disable-line react-hooks/exhaustive-deps
-  const finishTour = async (tryIt: boolean) => {
+  const finishTour = async (tryIt: boolean, autostart: boolean | null) => {
     setTourHidden(true);
     setView("notes");
+    if (autostart !== null && settings && autostart !== settings.autostart) {
+      try {
+        setSettings(await settingsService.setAutostart(autostart));
+      } catch {
+        /* still adjustable in Settings */
+      }
+    }
     try {
       setSettings(await settingsService.setOnboarded(true));
     } catch {
@@ -104,7 +111,7 @@ export function Dashboard() {
         </div>
       </main>
 
-      {settings && !settings.onboarded && !tourHidden && <AppTour settings={settings} onFinish={(t) => void finishTour(t)} />}
+      {settings && !settings.onboarded && !tourHidden && <AppTour settings={settings} onFinish={(t, a) => void finishTour(t, a)} />}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+mod autostart;
 mod commands;
 mod database;
 mod error;
@@ -10,17 +11,14 @@ mod windows;
 use std::sync::Mutex;
 
 use tauri::{App, Manager, RunEvent, WindowEvent};
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 
-use services::settings::{self as store, KEY_AUTOSTART_INITIALIZED, KEY_ONBOARDED, KEY_SHORTCUT, KEY_SHORTCUT_NOTICE};
+use services::settings::{self as store, KEY_ONBOARDED, KEY_SHORTCUT, KEY_SHORTCUT_NOTICE};
 use shortcuts::{display, DEFAULT_SHORTCUT};
 use state::{AppPaths, AppState};
-
-/// Passed by the Windows startup entry so we know to stay in the tray.
-const BACKGROUND_ARG: &str = "--background";
 
 pub fn run() {
     let app = tauri::Builder::default()
@@ -37,7 +35,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND_ARG])))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![autostart::BACKGROUND_ARG])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // Serves note images to the webview: qnimg://<file> -> http://qnimg.localhost/<file>
@@ -121,15 +119,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let configured = store::get_or(&conn, KEY_SHORTCUT, DEFAULT_SHORTCUT)?;
     let status = shortcuts::init(&handle, &configured);
 
-    // Launch with Windows by default (release builds only, so dev builds
-    // don't register themselves). Respect the user's choice afterwards.
-    if !cfg!(debug_assertions) && store::get(&conn, KEY_AUTOSTART_INITIALIZED)?.is_none() {
-        match handle.autolaunch().enable() {
-            Ok(()) => log::info!("Enabled launch at Windows startup"),
-            Err(e) => log::warn!("Could not enable launch at startup: {e}"),
-        }
-        store::set(&conn, KEY_AUTOSTART_INITIALIZED, "1")?;
-    }
+    // Launch at Windows startup is only turned on with the user's consent
+    // (first-run tour or Settings), as Microsoft Store policy 10.2.8 requires.
 
     // Tell the user once (per configured shortcut) if it could not be registered.
     let notice = if status.active.as_deref() != Some(configured.as_str())
@@ -182,7 +173,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
     // Started by the user (not by Windows startup), or the first-run tour
     // hasn't been seen yet: show the dashboard (which hosts the tour).
-    if !onboarded || !std::env::args().any(|a| a == BACKGROUND_ARG) {
+    if !onboarded || !autostart::launched_at_startup() {
         windows::show_dashboard(&handle, None);
     }
 
