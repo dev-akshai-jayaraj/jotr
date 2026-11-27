@@ -76,10 +76,20 @@ fn verify(path: &Path) -> AppResult<()> {
     Ok(())
 }
 
+/// A plain `<name>.db` file name inside the backups folder. Besides `/`, `\` and
+/// `..`, this rejects `:` so Windows drive-relative paths (`C:x.db`, which
+/// `Path::join` resolves outside the folder) and alternate data streams can't be used.
+fn is_backup_name(name: &str) -> bool {
+    name.ends_with(".db")
+        && name.len() > 3
+        && !name.contains("..")
+        && !name.chars().any(|c| matches!(c, '/' | '\\' | ':') || c.is_control())
+}
+
 /// Restores a named backup over the live database. A safety backup of the
 /// current state is written first and its info returned.
 pub fn restore(conn: &mut Connection, dir: &Path, name: &str) -> AppResult<BackupInfo> {
-    if name.contains(['/', '\\']) || name.contains("..") || !name.ends_with(".db") {
+    if !is_backup_name(name) {
         return Err(AppError::Validation("Invalid backup name.".into()));
     }
     let path = dir.join(name);
@@ -116,5 +126,9 @@ mod tests {
         assert_eq!(after[0].content, "keep me");
         assert_eq!(list(&backups).unwrap().len(), 2); // original + pre-restore
         assert!(restore(&mut conn, &backups, "../evil.db").is_err());
+        assert!(restore(&mut conn, &backups, "C:evil.db").is_err());
+        assert!(restore(&mut conn, &backups, "x.db:stream.db").is_err());
+        assert!(!is_backup_name(".db"));
+        assert!(is_backup_name(&b.name));
     }
 }

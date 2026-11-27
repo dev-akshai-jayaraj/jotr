@@ -100,6 +100,25 @@ export function createTurndown(dataImages: string[]): TurndownService {
   return td;
 }
 
+/**
+ * Decodes a `data:image/...` URL locally. (fetch() of a data: URL is blocked by the
+ * app's CSP, whose connect-src only allows IPC, and that rule should stay tight.)
+ */
+function dataUrlToBlob(url: string): Blob {
+  const comma = url.indexOf(",");
+  if (comma < 0) throw new Error("Malformed data URL");
+  const meta = url.slice(5, comma);
+  const payload = url.slice(comma + 1);
+  const type = meta.split(";")[0] || "application/octet-stream";
+  if (/;base64$/i.test(meta)) {
+    const bin = atob(payload.replace(/\s+/g, ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type });
+  }
+  return new Blob([decodeURIComponent(payload)], { type });
+}
+
 /** Converts clipboard HTML to Markdown. Embedded images are saved and referenced as note images. */
 export async function htmlToMarkdown(html: string): Promise<string> {
   const dataImages: string[] = [];
@@ -108,7 +127,7 @@ export async function htmlToMarkdown(html: string): Promise<string> {
   for (let i = 0; i < dataImages.length; i++) {
     let ref = "";
     try {
-      const blob = await (await fetch(dataImages[i])).blob();
+      const blob = dataUrlToBlob(dataImages[i]);
       ref = await saveImage(blob);
     } catch {
       /* unsupported/oversized image: drop it */
