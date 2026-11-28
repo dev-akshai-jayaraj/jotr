@@ -8,15 +8,15 @@ Part C has every Partner Center form filled in, ready to copy. Anything marked *
 
 ## What is already done in the repo
 
-| Piece | Where |
-| --- | --- |
-| MSIX manifest: full-trust desktop app, Windows 10 1809+ and Windows 11, x64 | [`msix/AppxManifest.xml`](msix/AppxManifest.xml) |
-| Tile, Start and taskbar icons at every size and scale | [`msix/Assets/`](msix/Assets/) |
-| One-command build: release app, `resources.pri`, `.msix` | [`msix/build-msix.ps1`](msix/build-msix.ps1), run with `npm run build:msix` |
-| "Start with Windows" works inside MSIX, through the package's StartupTask, off until the user opts in | [`src-tauri/src/autostart.rs`](../src-tauri/src/autostart.rs) |
-| Asks before turning on startup, as Store policy 10.2.8 requires | The last step of the first-run tour, plus the toggle in Settings |
-| Store logos: 1:1 box art and 2:3 poster art | [`box-art-2160.png`](box-art-2160.png), [`poster-art-1440x2160.png`](poster-art-1440x2160.png) |
-| Privacy policy page | `website/privacy/` on the `feature/website` branch, served at `https://jotr.pflabs.in/privacy/` |
+| Piece                                                                                                 | Where                                                                                           |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| MSIX manifest: full-trust desktop app, Windows 10 1809+ and Windows 11, x64                           | [`msix/AppxManifest.xml`](msix/AppxManifest.xml)                                                |
+| Tile, Start and taskbar icons at every size and scale                                                 | [`msix/Assets/`](msix/Assets/)                                                                  |
+| One-command build: release app, `resources.pri`, `.msix`                                              | [`msix/build-msix.ps1`](msix/build-msix.ps1), run with `npm run build:msix`                     |
+| "Start with Windows" works inside MSIX, through the package's StartupTask, off until the user opts in | [`src-tauri/src/autostart.rs`](../src-tauri/src/autostart.rs)                                   |
+| Asks before turning on startup, as Store policy 10.2.8 requires                                       | The last step of the first-run tour, plus the toggle in Settings                                |
+| Store logos: 1:1 box art and 2:3 poster art                                                           | [`box-art-2160.png`](box-art-2160.png), [`poster-art-1440x2160.png`](poster-art-1440x2160.png)  |
+| Privacy policy page                                                                                   | `website/privacy/` on the `feature/website` branch, served at `https://jotr.pflabs.in/privacy/` |
 
 ## What you need
 
@@ -38,11 +38,11 @@ Part C has every Partner Center form filled in, ready to copy. Anything marked *
    - The reservation lapses if nothing is published within 3 months.
 3. **Copy the package identity.** In the new product, open **Product management**, then **Product identity**. Copy these three values into [`msix/identity.json`](msix/identity.json):
 
-   | Partner Center label | `identity.json` key | Looks like |
-   | --- | --- | --- |
-   | Package/Identity/Name | `IdentityName` | `12345ProbablyFineLabs.Jotr` |
-   | Package/Identity/Publisher | `Publisher` | `CN=1A2B3C4D-…` |
-   | Package/Properties/PublisherDisplayName | `PublisherDisplayName` | `Probably Fine Labs` |
+   | Partner Center label                    | `identity.json` key    | Looks like                   |
+   | --------------------------------------- | ---------------------- | ---------------------------- |
+   | Package/Identity/Name                   | `IdentityName`         | `12345ProbablyFineLabs.Jotr` |
+   | Package/Identity/Publisher              | `Publisher`            | `CN=1A2B3C4D-…`              |
+   | Package/Properties/PublisherDisplayName | `PublisherDisplayName` | `Probably Fine Labs`         |
 
    They must match exactly, or Partner Center rejects the upload. These values are not secret, so commit them.
 
@@ -86,29 +86,29 @@ Open the product, then **Start your submission**.
 
 ### C1. Pricing and availability
 
-| Field | Enter |
-| --- | --- |
-| Markets | All possible markets (default) |
+| Field           | Enter                                                               |
+| --------------- | ------------------------------------------------------------------- |
+| Markets         | All possible markets (default)                                      |
 | Discoverability | Make this product available and discoverable in the Microsoft Store |
-| Pricing | Free |
-| Free trial | No free trial |
-| Schedule | As soon as possible after certification |
+| Pricing         | Free                                                                |
+| Free trial      | No free trial                                                       |
+| Schedule        | As soon as possible after certification                             |
 
 Tip: for a first, private run you can choose "available through direct link only", then switch to discoverable once it passes.
 
 ### C2. Properties
 
-| Field | Enter |
-| --- | --- |
-| Category | Productivity |
-| Subcategory | *(leave empty)* |
-| Does this product access, collect, or transmit personal information? | Yes. Notes are personal content, stored only on the user's PC. Desktop apps need a privacy policy either way. |
-| Privacy policy URL | `https://jotr.pflabs.in/privacy/` |
-| Website | `https://jotr.pflabs.in` |
-| Support contact info | `hello@pflabs.in` |
-| Product declarations | Leave all unticked. Only tick "accessible" if you've actually tested with assistive technology. Jotr has no generative AI, so leave that unticked too. |
-| System requirements, Keyboard | Minimum hardware (the global shortcut needs one) |
-| Everything else | Leave empty |
+| Field                                                                | Enter                                                                                                                                                  |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Category                                                             | Productivity                                                                                                                                           |
+| Subcategory                                                          | _(leave empty)_                                                                                                                                        |
+| Does this product access, collect, or transmit personal information? | Yes. Notes are personal content, stored only on the user's PC. Desktop apps need a privacy policy either way.                                          |
+| Privacy policy URL                                                   | `https://jotr.pflabs.in/privacy/`                                                                                                                      |
+| Website                                                              | `https://jotr.pflabs.in`                                                                                                                               |
+| Support contact info                                                 | `hello@pflabs.in`                                                                                                                                      |
+| Product declarations                                                 | Leave all unticked. Only tick "accessible" if you've actually tested with assistive technology. Jotr has no generative AI, so leave that unticked too. |
+| System requirements, Keyboard                                        | Minimum hardware (the global shortcut needs one)                                                                                                       |
+| Everything else                                                      | Leave empty                                                                                                                                            |
 
 ### C3. Age ratings (IARC questionnaire)
 
@@ -214,9 +214,9 @@ Light and dark themes
 
 **Store logos**
 
-| Asset | File |
-| --- | --- |
-| 1:1 box art | [`box-art-2160.png`](box-art-2160.png), 2160×2160 |
+| Asset          | File                                                              |
+| -------------- | ----------------------------------------------------------------- |
+| 1:1 box art    | [`box-art-2160.png`](box-art-2160.png), 2160×2160                 |
 | 2:3 poster art | [`poster-art-1440x2160.png`](poster-art-1440x2160.png), 1440×2160 |
 
 **Keywords** (7 terms, each under 40 characters, 9 unique words in total):
@@ -264,10 +264,10 @@ Users get the update automatically through the Store.
 
 **If certification fails**
 
-| Cause | Fix |
-| --- | --- |
-| Package identity doesn't match | Re-copy the three values in A3, then rebuild. |
-| Version not higher than the last upload | Bump the version, then rebuild. |
-| `runFullTrust` justification rejected | Expand the C5 text. The tray and global shortcut are the key reasons. |
-| Privacy policy unreachable | Check that `https://jotr.pflabs.in/privacy/` loads. |
-| Value unclear on first run (10.1.1) | Strengthen the certification notes in C5. |
+| Cause                                   | Fix                                                                   |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| Package identity doesn't match          | Re-copy the three values in A3, then rebuild.                         |
+| Version not higher than the last upload | Bump the version, then rebuild.                                       |
+| `runFullTrust` justification rejected   | Expand the C5 text. The tray and global shortcut are the key reasons. |
+| Privacy policy unreachable              | Check that `https://jotr.pflabs.in/privacy/` loads.                   |
+| Value unclear on first run (10.1.1)     | Strengthen the certification notes in C5.                             |
