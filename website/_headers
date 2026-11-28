@@ -1,5 +1,5 @@
-# Security and caching headers. Read automatically by Netlify and Cloudflare Pages;
-# on other hosts, set the same headers in the server config.
+# Security and caching headers for Netlify / Cloudflare Pages.
+# The live site is on Vercel, which reads vercel.json instead: keep both in sync.
 #
 # CSP: no inline scripts are allowed. All behaviour lives in site.js. The one
 # exception is the one-line "js" class flag in the <head> of index.html, allowed

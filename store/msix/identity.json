@@ -1,6 +1,8 @@
 {
-  "_comment": "Copy these three values from Partner Center > your app > Product management > Product identity. They must match exactly or the upload is rejected.",
-  "IdentityName": "REPLACE_WITH_Package/Identity/Name",
-  "Publisher": "REPLACE_WITH_Package/Identity/Publisher",
-  "PublisherDisplayName": "REPLACE_WITH_Package/Properties/PublisherDisplayName"
+  "_comment": "From Partner Center > Jotr > Product management > Product identity. Must match exactly or the upload is rejected. Not secret.",
+  "IdentityName": "ProbablyFineLabs.jotr",
+  "Publisher": "CN=4586C796-DE4F-41FB-A1A5-582B0D1CBB81",
+  "PublisherDisplayName": "Probably Fine Labs",
+  "_storeId": "9P2X8G0FXX8V",
+  "_packageFamilyName": "ProbablyFineLabs.jotr_fqrnw3wvtqtv0"
 }
