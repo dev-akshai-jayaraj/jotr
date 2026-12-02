@@ -3,7 +3,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::AppHandle;
 
 use crate::shortcuts::{display, ShortcutStatus};
-use crate::windows;
+use crate::{exit, windows};
 
 pub const TRAY_ID: &str = "main";
 
@@ -40,7 +40,7 @@ pub fn create(app: &AppHandle, status: &ShortcutStatus) -> tauri::Result<()> {
             "settings" => windows::show_dashboard(app, Some("settings")),
             "exit" => {
                 log::info!("Exit requested from tray");
-                app.exit(0);
+                exit::request(app);
             }
             _ => {}
         })

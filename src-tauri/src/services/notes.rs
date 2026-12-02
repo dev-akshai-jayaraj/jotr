@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::services::{now_iso, tags::Tag};
+use crate::services::{ignored_words, now_iso, tags::Tag};
 
 pub const MAX_NOTE_LEN: usize = 100_000;
 pub const MAX_TITLE_LEN: usize = 120;
@@ -19,7 +19,10 @@ pub struct Note {
     pub content: String,
     pub is_pinned: bool,
     pub created_at: String,
+    /// Changes with every edit, so it also identifies a version of the note (see [`update`]).
     pub updated_at: String,
+    /// When the note was moved to Trash, or None if it wasn't.
+    pub deleted_at: Option<String>,
     pub tags: Vec<Tag>,
 }
 
@@ -72,6 +75,7 @@ fn row_to_note(r: &Row) -> rusqlite::Result<Note> {
         created_at: r.get(3)?,
         updated_at: r.get(4)?,
         title: r.get(5)?,
+        deleted_at: r.get(6)?,
         tags: Vec::new(),
     })
 }
@@ -121,7 +125,7 @@ fn tags_by_note(conn: &Connection, note_id: Option<&str>) -> AppResult<HashMap<S
 pub fn get(conn: &Connection, id: &str) -> AppResult<Note> {
     let mut note = conn
         .query_row(
-            "SELECT id, content, is_pinned, created_at, updated_at, title FROM notes WHERE id = ?1",
+            "SELECT id, content, is_pinned, created_at, updated_at, title, deleted_at FROM notes WHERE id = ?1",
             params![id],
             row_to_note,
         )
@@ -133,7 +137,8 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Note> {
 
 pub fn list(conn: &Connection, filter: &NoteFilter) -> AppResult<Vec<Note>> {
     let mut sql = String::from(
-        "SELECT n.id, n.content, n.is_pinned, n.created_at, n.updated_at, n.title FROM notes n WHERE 1 = 1",
+        "SELECT n.id, n.content, n.is_pinned, n.created_at, n.updated_at, n.title, n.deleted_at
+         FROM notes n WHERE n.deleted_at IS NULL",
     );
     let mut args: Vec<String> = Vec::new();
 
@@ -168,16 +173,31 @@ pub fn list(conn: &Connection, filter: &NoteFilter) -> AppResult<Vec<Note>> {
     let mut notes = stmt
         .query_map(params_from_iter(args.iter()), row_to_note)?
         .collect::<Result<Vec<_>, _>>()?;
+    add_tags(conn, &mut notes)?;
+    Ok(notes)
+}
 
+fn add_tags(conn: &Connection, notes: &mut [Note]) -> AppResult<()> {
     let mut tag_map = tags_by_note(conn, None)?;
     for note in notes.iter_mut() {
         note.tags = tag_map.remove(&note.id).unwrap_or_default();
     }
+    Ok(())
+}
+
+/// Notes in Trash, most recently deleted first.
+pub fn list_trash(conn: &Connection) -> AppResult<Vec<Note>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, content, is_pinned, created_at, updated_at, title, deleted_at
+         FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC",
+    )?;
+    let mut notes = stmt.query_map([], row_to_note)?.collect::<Result<Vec<_>, _>>()?;
+    add_tags(conn, &mut notes)?;
     Ok(notes)
 }
 
-/// Inserts the note and its tag links in one transaction.
-pub fn create(conn: &mut Connection, title: &str, content: &str, tag_ids: &[String]) -> AppResult<Note> {
+/// Inserts the note, its tag links and its ignored words in one transaction.
+pub fn create(conn: &mut Connection, title: &str, content: &str, tag_ids: &[String], ignored: &[String]) -> AppResult<Note> {
     let title = validate_title(title)?;
     let content = validate_content(content)?;
     let tag_ids = dedupe(tag_ids);
@@ -190,24 +210,46 @@ pub fn create(conn: &mut Connection, title: &str, content: &str, tag_ids: &[Stri
         params![id, title, content, ts],
     )?;
     set_note_tags(&tx, &id, &tag_ids)?;
+    for word in ignored {
+        ignored_words::add(&tx, word, Some(&id))?;
+    }
     tx.commit()?;
 
     get(conn, &id)
 }
 
-pub fn update(conn: &mut Connection, id: &str, title: &str, content: &str, tag_ids: &[String]) -> AppResult<Note> {
+/// `expected` is the `updated_at` of the version the changes were made to. If the note
+/// has changed since (in the other window), nothing is written and `Conflict` is returned.
+pub fn update(
+    conn: &mut Connection,
+    id: &str,
+    title: &str,
+    content: &str,
+    tag_ids: &[String],
+    expected: Option<&str>,
+) -> AppResult<Note> {
     let title = validate_title(title)?;
     let content = validate_content(content)?;
     let tag_ids = dedupe(tag_ids);
 
     let tx = conn.transaction()?;
-    let changed = tx.execute(
-        "UPDATE notes SET title = ?1, content = ?2, updated_at = ?3 WHERE id = ?4",
-        params![title, content, now_iso(), id],
-    )?;
-    if changed == 0 {
-        return Err(AppError::NotFound("The note".into()));
+    let version: String = tx
+        .query_row("SELECT updated_at FROM notes WHERE id = ?1 AND deleted_at IS NULL", params![id], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| AppError::NotFound("The note".into()))?;
+    if expected.is_some_and(|e| e != version) {
+        return Err(AppError::Conflict);
     }
+    // Two saves within a millisecond must still be different versions.
+    let mut now = now_iso();
+    while now == version {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        now = now_iso();
+    }
+    tx.execute(
+        "UPDATE notes SET title = ?1, content = ?2, updated_at = ?3 WHERE id = ?4",
+        params![title, content, now, id],
+    )?;
     set_note_tags(&tx, id, &tag_ids)?;
     tx.commit()?;
 
@@ -222,12 +264,29 @@ pub fn set_pinned(conn: &Connection, id: &str, pinned: bool) -> AppResult<()> {
     Ok(())
 }
 
-pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
-    let changed = conn.execute("DELETE FROM notes WHERE id = ?1", params![id])?;
+fn expect_one(changed: usize) -> AppResult<()> {
     if changed == 0 {
         return Err(AppError::NotFound("The note".into()));
     }
     Ok(())
+}
+
+pub fn trash(conn: &Connection, id: &str) -> AppResult<()> {
+    expect_one(conn.execute("UPDATE notes SET deleted_at = ?1 WHERE id = ?2 AND deleted_at IS NULL", params![now_iso(), id])?)
+}
+
+pub fn restore(conn: &Connection, id: &str) -> AppResult<()> {
+    expect_one(conn.execute("UPDATE notes SET deleted_at = NULL WHERE id = ?1 AND deleted_at IS NOT NULL", params![id])?)
+}
+
+/// Permanently deletes a note. It must already be in Trash.
+pub fn delete_forever(conn: &Connection, id: &str) -> AppResult<()> {
+    expect_one(conn.execute("DELETE FROM notes WHERE id = ?1 AND deleted_at IS NOT NULL", params![id])?)
+}
+
+/// Permanently deletes everything in Trash and returns how many notes that was.
+pub fn empty_trash(conn: &Connection) -> AppResult<usize> {
+    Ok(conn.execute("DELETE FROM notes WHERE deleted_at IS NOT NULL", [])?)
 }
 
 #[cfg(test)]
@@ -255,7 +314,7 @@ mod tests {
         let mut conn = db();
         let tags = tag_svc::list(&conn).unwrap();
         let ids = vec![tags[0].tag.id.clone(), tags[1].tag.id.clone(), tags[0].tag.id.clone()];
-        let note = create(&mut conn, "", "  Buy milk 100% fresh  ", &ids).unwrap();
+        let note = create(&mut conn, "", "  Buy milk 100% fresh  ", &ids, &[]).unwrap();
         assert_eq!(note.content, "Buy milk 100% fresh");
         assert_eq!(note.tags.len(), 2);
 
@@ -270,8 +329,8 @@ mod tests {
         let mut conn = db();
         let tags = tag_svc::list(&conn).unwrap();
         let (a, b) = (tags[0].tag.id.clone(), tags[1].tag.id.clone());
-        create(&mut conn, "", "only a", &[a.clone()]).unwrap();
-        create(&mut conn, "", "a and b", &[a.clone(), b.clone()]).unwrap();
+        create(&mut conn, "", "only a", &[a.clone()], &[]).unwrap();
+        create(&mut conn, "", "a and b", &[a.clone(), b.clone()], &[]).unwrap();
         let any = NoteFilter { tag_ids: vec![a.clone(), b.clone()], ..Default::default() };
         assert_eq!(list(&conn, &any).unwrap().len(), 2);
         let all = NoteFilter { tag_ids: vec![a, b], match_all: true, ..Default::default() };
@@ -281,8 +340,8 @@ mod tests {
     #[test]
     fn rejects_empty_note_and_rolls_back_bad_tag() {
         let mut conn = db();
-        assert!(create(&mut conn, "", "   ", &[]).is_err());
-        assert!(create(&mut conn, "", "hello", &["missing".into()]).is_err());
+        assert!(create(&mut conn, "", "   ", &[], &[]).is_err());
+        assert!(create(&mut conn, "", "hello", &["missing".into()], &[]).is_err());
         assert!(list(&conn, &NoteFilter::default()).unwrap().is_empty());
     }
 
@@ -291,7 +350,7 @@ mod tests {
         let mut conn = db();
         let tag = tag_svc::create(&conn, "Errands", "#123abc").unwrap();
         assert_eq!(tag.color, "#123ABC");
-        let note = create(&mut conn, "", "post office", &[tag.id.clone()]).unwrap();
+        let note = create(&mut conn, "", "post office", &[tag.id.clone()], &[]).unwrap();
         tag_svc::update(&conn, &tag.id, "Errands", "#00FF00").unwrap();
         assert_eq!(get(&conn, &note.id).unwrap().tags[0].color, "#00FF00");
         tag_svc::delete(&conn, &tag.id).unwrap();
@@ -312,23 +371,70 @@ mod tests {
     #[test]
     fn titles_are_saved_searched_and_validated() {
         let mut conn = db();
-        let note = create(&mut conn, "  Groceries  ", "milk", &[]).unwrap();
+        let note = create(&mut conn, "  Groceries  ", "milk", &[], &[]).unwrap();
         assert_eq!(note.title, "Groceries");
         let found = list(&conn, &NoteFilter { query: Some("grocer".into()), ..Default::default() }).unwrap();
         assert_eq!(found.len(), 1);
-        let renamed = update(&mut conn, &note.id, "Shopping", "milk", &[]).unwrap();
+        let renamed = update(&mut conn, &note.id, "Shopping", "milk", &[], None).unwrap();
         assert_eq!(renamed.title, "Shopping");
-        assert!(create(&mut conn, &"x".repeat(MAX_TITLE_LEN + 1), "body", &[]).is_err());
+        assert!(create(&mut conn, &"x".repeat(MAX_TITLE_LEN + 1), "body", &[], &[]).is_err());
     }
 
     #[test]
     fn pinned_notes_sort_first() {
         let mut conn = db();
-        let first = create(&mut conn, "", "first", &[]).unwrap();
-        create(&mut conn, "", "second", &[]).unwrap();
+        let first = create(&mut conn, "", "first", &[], &[]).unwrap();
+        create(&mut conn, "", "second", &[], &[]).unwrap();
         set_pinned(&conn, &first.id, true).unwrap();
         let notes = list(&conn, &NoteFilter::default()).unwrap();
         assert_eq!(notes[0].id, first.id);
         assert!(notes[0].is_pinned);
+    }
+
+    #[test]
+    fn update_detects_changes_from_another_window() {
+        let mut conn = db();
+        let v1 = create(&mut conn, "", "one", &[], &[]).unwrap();
+        let v2 = update(&mut conn, &v1.id, "", "two", &[], Some(&v1.updated_at)).unwrap();
+        assert_ne!(v1.updated_at, v2.updated_at);
+
+        let stale = update(&mut conn, &v1.id, "", "lost?", &[], Some(&v1.updated_at));
+        assert!(matches!(stale, Err(AppError::Conflict)));
+        assert_eq!(get(&conn, &v1.id).unwrap().content, "two");
+
+        let v3 = update(&mut conn, &v1.id, "", "three", &[], Some(&v2.updated_at)).unwrap();
+        set_pinned(&conn, &v1.id, true).unwrap(); // pinning isn't an edit
+        assert!(update(&mut conn, &v1.id, "", "four", &[], Some(&v3.updated_at)).is_ok());
+    }
+
+    #[test]
+    fn trash_hides_restores_and_deletes() {
+        let mut conn = db();
+        let tag = tag_svc::list(&conn).unwrap()[0].tag.id.clone();
+        let count = |conn: &Connection| tag_svc::list(conn).unwrap()[0].note_count;
+        let a = create(&mut conn, "", "a", &[tag.clone()], &[]).unwrap().id;
+        let b = create(&mut conn, "", "b", &[], &[]).unwrap().id;
+        assert!(delete_forever(&conn, &a).is_err(), "only notes in Trash can be deleted for good");
+
+        trash(&conn, &a).unwrap();
+        assert!(trash(&conn, &a).is_err());
+        assert_eq!(list(&conn, &NoteFilter::default()).unwrap().len(), 1);
+        assert_eq!(count(&conn), 0);
+        let trashed = list_trash(&conn).unwrap();
+        assert_eq!((trashed.len(), trashed[0].tags.len()), (1, 1));
+        assert!(trashed[0].deleted_at.is_some());
+        assert!(matches!(update(&mut conn, &a, "", "x", &[], None), Err(AppError::NotFound(_))), "a late save can't change it");
+
+        restore(&conn, &a).unwrap();
+        assert!(restore(&conn, &a).is_err());
+        assert_eq!(count(&conn), 1);
+        assert_eq!(get(&conn, &a).unwrap().content, "a");
+
+        trash(&conn, &a).unwrap();
+        delete_forever(&conn, &a).unwrap();
+        assert!(get(&conn, &a).is_err());
+        trash(&conn, &b).unwrap();
+        assert_eq!(empty_trash(&conn).unwrap(), 1);
+        assert!(list_trash(&conn).unwrap().is_empty());
     }
 }

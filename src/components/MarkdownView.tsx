@@ -1,6 +1,8 @@
-import { useState, type ReactNode } from "react";
-import { parseBlocks, type Align, type Block, type Run } from "../lib/export/model";
+import { Fragment, useState, type ReactNode } from "react";
+import { imageMenu } from "../lib/copyImage";
+import { nesting, parseBlocks, type Align, type Block, type Run } from "../lib/export/model";
 import { isSafeLink, openLink, resolveImageSrc } from "../lib/images";
+import { showMenu } from "./Overlays";
 
 /**
  * Renders note Markdown safely as React elements (never HTML strings).
@@ -33,6 +35,10 @@ function NoteImage({ src, alt, compact, inline }: { src: string; alt: string; co
       loading="lazy"
       draggable={false}
       onError={() => setFailed(true)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        showMenu({ x: e.clientX, y: e.clientY, groups: [imageMenu(src)] });
+      }}
       className={
         inline
           ? "inline-block max-h-[1.6em] rounded align-text-bottom"
@@ -41,6 +47,17 @@ function NoteImage({ src, alt, compact, inline }: { src: string; alt: string; co
     />
   );
 }
+
+/** Text with its line breaks. */
+const withBreaks = (text: string): ReactNode =>
+  text.includes("\n")
+    ? text.split("\n").map((line, i) => (
+        <Fragment key={i}>
+          {i > 0 && <br />}
+          {line}
+        </Fragment>
+      ))
+    : text;
 
 function renderRuns(runs: Run[], key: string): ReactNode[] {
   return runs.map((r, i) => {
@@ -51,7 +68,7 @@ function renderRuns(runs: Run[], key: string): ReactNode[] {
         {r.text}
       </code>
     ) : (
-      r.text
+      withBreaks(r.text)
     );
     if (r.italic) node = <em>{node}</em>;
     if (r.bold) node = <strong className="font-semibold">{node}</strong>;
@@ -79,9 +96,21 @@ function renderRuns(runs: Run[], key: string): ReactNode[] {
 
 const alignClass: Record<Align, string> = { left: "text-left", center: "text-center", right: "text-right" };
 
+const indentStyle = (n: number) => ({ paddingLeft: `${n * 1.1}rem` });
+
 function renderBlock(b: Block, i: number, props: Props): ReactNode {
-  const key = `b${i}`;
-  const indentStyle = (n: number) => ({ paddingLeft: `${n * 1.1}rem` });
+  const node = renderContent(b, `b${i}`, props);
+  // A block inside a list item lines up with the item's text.
+  return "depth" in b && b.depth ? (
+    <div key={`d${i}`} style={indentStyle(nesting(b))}>
+      {node}
+    </div>
+  ) : (
+    node
+  );
+}
+
+function renderContent(b: Block, key: string, props: Props): ReactNode {
   switch (b.type) {
     case "code":
       return (
@@ -129,7 +158,7 @@ function renderBlock(b: Block, i: number, props: Props): ReactNode {
     case "quote":
       return (
         <div key={key} className="border-l-2 border-ink-300 pl-3 text-ink-600 italic dark:border-ink-600 dark:text-ink-300">
-          {renderRuns(b.runs, key)}
+          {b.blocks.map((inner, n) => renderBlock(inner, n, props))}
         </div>
       );
     case "image":

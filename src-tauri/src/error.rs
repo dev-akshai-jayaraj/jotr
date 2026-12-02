@@ -8,6 +8,9 @@ pub enum AppError {
     Validation(String),
     #[error("{0} was not found. It may have been deleted.")]
     NotFound(String),
+    /// The frontend recognises this exact text (CONFLICT in noteService.ts).
+    #[error("This note was changed in another window.")]
+    Conflict,
     #[error("File error: {0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]

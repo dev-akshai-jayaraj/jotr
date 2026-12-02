@@ -88,7 +88,7 @@ export function NoteSwitcher({ notes, currentId, onSelect, onClose }: Props) {
                 ) : (
                   <div className="flex items-center gap-1.5 text-xs font-medium text-accent-700 dark:text-accent-400">
                     <PlusIcon width={12} height={12} /> New note
-                    <kbd className="kbd ml-auto">Alt+N</kbd>
+                    <kbd className="kbd ml-auto">Ctrl+N</kbd>
                   </div>
                 )}
               </li>

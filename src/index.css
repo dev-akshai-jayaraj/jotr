@@ -254,6 +254,11 @@ textarea {
   content: attr(data-placeholder);
   @apply pointer-events-none float-left h-0 text-ink-400 dark:text-ink-500;
 }
+.qn-editor .qn-misspelled {
+  text-decoration: underline wavy var(--color-red-500) 1px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
 .qn-editor .ProseMirror-gapcursor::after { @apply border-accent-500; }
 
 /* ---------- Motion ---------- */

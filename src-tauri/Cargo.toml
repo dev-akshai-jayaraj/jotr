@@ -1,6 +1,6 @@
 [package]
 name = "jotr"
-version = "1.1.0"
+version = "1.2.0"
 description = "Jotr - your thoughts, one keystroke away"
 edition = "2021"
 
@@ -29,7 +29,7 @@ thiserror = "2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
-windows = { version = "0.62", features = ["ApplicationModel", "ApplicationModel_Activation", "Foundation", "Win32_Foundation", "Win32_Storage_Packaging_Appx"] }
+windows = { version = "0.62", features = ["ApplicationModel", "ApplicationModel_Activation", "Foundation", "Win32_Foundation", "Win32_Globalization", "Win32_Storage_Packaging_Appx", "Win32_System_Com"] }
 
 [dev-dependencies]
 tempfile = "3"

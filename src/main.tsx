@@ -6,10 +6,11 @@ import "./index.css";
 
 applyCachedTheme();
 
-// Keep the browser context menu out of a desktop app, except in text fields.
+// Keep the browser context menu out of a desktop app, except in text fields and where
+// the browser does the spell checking (its suggestions are in that menu).
 document.addEventListener("contextmenu", (e) => {
   const t = e.target as HTMLElement;
-  if (!t.closest("textarea, input")) e.preventDefault();
+  if (!t.closest('textarea, input, [spellcheck="true"]')) e.preventDefault();
 });
 
 // A desktop app shouldn't pinch-zoom (touchpad pinch arrives as Ctrl+wheel).

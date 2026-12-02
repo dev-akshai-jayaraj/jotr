@@ -98,7 +98,8 @@ fn get(conn: &Connection, id: &str) -> AppResult<Tag> {
 pub fn list(conn: &Connection) -> AppResult<Vec<TagWithCount>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, t.name, t.color, t.created_at,
-                (SELECT COUNT(*) FROM note_tags nt WHERE nt.tag_id = t.id)
+                (SELECT COUNT(*) FROM note_tags nt JOIN notes n ON n.id = nt.note_id
+                 WHERE nt.tag_id = t.id AND n.deleted_at IS NULL)
          FROM tags t
          ORDER BY t.created_at ASC, t.rowid ASC",
     )?;

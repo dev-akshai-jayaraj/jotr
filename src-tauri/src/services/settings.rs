@@ -9,6 +9,16 @@ pub const KEY_SHORTCUT_NOTICE: &str = "shortcut_notice_shown_for";
 /// Present once the first-run app tour has been finished or skipped.
 pub const KEY_ONBOARDED: &str = "onboarded";
 pub const KEY_PALETTE: &str = "palette";
+/// "auto" or a language tag such as "en-GB".
+pub const KEY_SPELL_LANGUAGE: &str = "spell_language";
+
+/// On/off settings and whether they start on.
+pub const SWITCHES: &[(&str, bool)] = &[("autosave", true), ("spellcheck", true), ("autocorrect", false)];
+
+pub fn is_on(conn: &Connection, switch: &str) -> AppResult<bool> {
+    let default = SWITCHES.iter().any(|(name, on)| *name == switch && *on);
+    Ok(get(conn, switch)?.map_or(default, |v| v == "1"))
+}
 
 /// Colour profiles (definitions live in the frontend, src/lib/palettes.ts).
 pub const PALETTES: &[&str] = &["plum", "pine", "ocean", "nordic", "rose"];

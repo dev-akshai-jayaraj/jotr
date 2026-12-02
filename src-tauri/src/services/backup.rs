@@ -105,9 +105,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let backups = dir.path().join("backups");
         let mut conn = database::open(&dir.path().join("q.db"), &backups).unwrap();
-        notes::create(&mut conn, "", "keep me", &[]).unwrap();
+        notes::create(&mut conn, "", "keep me", &[], &[]).unwrap();
         let b = create(&conn, &backups, None).unwrap();
-        notes::create(&mut conn, "", "added later", &[]).unwrap();
+        notes::create(&mut conn, "", "added later", &[], &[]).unwrap();
         assert_eq!(notes::list(&conn, &Default::default()).unwrap().len(), 2);
 
         restore(&mut conn, &backups, &b.name).unwrap();

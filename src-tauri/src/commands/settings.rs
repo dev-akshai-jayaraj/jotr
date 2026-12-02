@@ -5,7 +5,8 @@ use crate::autostart;
 use crate::error::{AppError, AppResult};
 use crate::services::backup::{self, BackupInfo};
 use crate::services::settings::{
-    self as store, CAPTURE_BEHAVIORS, KEY_CAPTURE_BEHAVIOR, KEY_ONBOARDED, KEY_PALETTE, KEY_SHORTCUT, KEY_THEME, PALETTES, THEMES,
+    self as store, CAPTURE_BEHAVIORS, KEY_CAPTURE_BEHAVIOR, KEY_ONBOARDED, KEY_PALETTE, KEY_SHORTCUT, KEY_SPELL_LANGUAGE, KEY_THEME, PALETTES,
+    SWITCHES, THEMES,
 };
 use crate::shortcuts::{self, ShortcutStatus, DEFAULT_SHORTCUT};
 use crate::state::AppState;
@@ -27,6 +28,11 @@ pub struct SettingsDto {
     pub onboarded: bool,
     /// Selected colour profile id.
     pub palette: String,
+    pub autosave: bool,
+    pub spellcheck: bool,
+    pub autocorrect: bool,
+    /// "auto" or a language tag such as "en-GB".
+    pub spell_language: String,
 }
 
 fn build(app: &AppHandle, state: &AppState) -> AppResult<SettingsDto> {
@@ -43,6 +49,10 @@ fn build(app: &AppHandle, state: &AppState) -> AppResult<SettingsDto> {
         data_dir: state.paths.root.display().to_string(),
         onboarded: store::get(&conn, KEY_ONBOARDED)?.is_some(),
         palette: store::get_or(&conn, KEY_PALETTE, PALETTES[0])?,
+        autosave: store::is_on(&conn, "autosave")?,
+        spellcheck: store::is_on(&conn, "spellcheck")?,
+        autocorrect: store::is_on(&conn, "autocorrect")?,
+        spell_language: store::get_or(&conn, KEY_SPELL_LANGUAGE, "auto")?,
     })
 }
 
@@ -121,6 +131,26 @@ pub fn set_capture_behavior(app: AppHandle, state: State<'_, AppState>, behavior
     broadcast(&app, &state)
 }
 
+/// Turns one of the on/off settings in `SWITCHES` on or off.
+#[tauri::command]
+pub fn set_switch(app: AppHandle, state: State<'_, AppState>, name: String, on: bool) -> AppResult<SettingsDto> {
+    if !SWITCHES.iter().any(|(known, _)| *known == name) {
+        return Err(AppError::Validation(format!("Unknown setting \"{name}\".")));
+    }
+    store::set(&*state.db()?, &name, if on { "1" } else { "0" })?;
+    broadcast(&app, &state)
+}
+
+#[tauri::command]
+pub fn set_spell_language(app: AppHandle, state: State<'_, AppState>, language: String) -> AppResult<SettingsDto> {
+    let valid = !language.is_empty() && language.len() <= 85 && language.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !valid {
+        return Err(AppError::Validation(format!("Unknown language \"{language}\".")));
+    }
+    store::set(&*state.db()?, KEY_SPELL_LANGUAGE, &language)?;
+    broadcast(&app, &state)
+}
+
 #[tauri::command]
 pub fn create_backup(state: State<'_, AppState>) -> AppResult<BackupInfo> {
     let info = backup::create(&*state.db()?, &state.paths.backups, None)?;
@@ -143,6 +173,7 @@ pub fn restore_backup(app: AppHandle, state: State<'_, AppState>, name: String) 
     log::info!("Restored backup {name} (safety copy {})", safety.name);
     let _ = app.emit("tags-changed", ());
     let _ = app.emit("notes-changed", ());
+    let _ = app.emit("ignored-words-changed", ());
     let _ = broadcast(&app, &state);
     Ok(safety)
 }

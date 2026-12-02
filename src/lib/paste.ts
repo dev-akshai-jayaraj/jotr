@@ -11,7 +11,10 @@ export function isRichHtml(html: string): boolean {
   return /<(h[1-6]|table|ul|ol|li|strong|b|em|i|a\s|blockquote|pre|code|hr|img|del|s)\b/i.test(html);
 }
 
-const cellText = (md: string) => md.replace(/\n+/g, " ").replace(/\|/g, "\\|").trim();
+const cellText = (md: string) => md.trim().replace(/\s*\n\s*/g, "<br>").replace(/\|/g, "\\|");
+
+/** Trims line ends, but keeps the two spaces that mark a line break. */
+const trimLines = (md: string) => md.replace(/[ \t]+$/gm, (ws) => (ws.length >= 2 && !ws.includes("\t") ? "  " : ""));
 
 function alignOf(cell: Element): "left" | "center" | "right" | null {
   const a = (cell.getAttribute("align") || (cell as HTMLElement).style?.textAlign || "").toLowerCase();
@@ -30,6 +33,26 @@ export function createTurndown(dataImages: string[]): TurndownService {
     linkStyle: "inlined",
   });
   td.use([taskListItems]);
+  // Text that happens to look like the inline HTML the note format uses.
+  const escape = td.escape.bind(td);
+  td.escape = (text) => escape(text).replace(/<(?=(?:\/?(?:em|strong|s)|br ?\/?)>)/g, "\\<");
+  // "_" can't mark italics inside a word.
+  td.addRule("emphasis", {
+    filter: ["em", "i"],
+    replacement(content, node) {
+      if (!content.trim()) return content;
+      const insideWord = /\w$/.test(node.previousSibling?.textContent ?? "") || /^\w/.test(node.nextSibling?.textContent ?? "");
+      return insideWord ? `<em>${content}</em>` : `_${content}_`;
+    },
+  });
+  // Link addresses end at the first ")", so brackets in them are encoded.
+  td.addRule("link", {
+    filter: (node) => node.nodeName === "A" && Boolean(node.getAttribute("href")),
+    replacement(content, node) {
+      const href = ((node as Element).getAttribute("href") ?? "").replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, "%20");
+      return content.trim() ? `[${content}](${href})` : content;
+    },
+  });
   // Double-tilde strikethrough (the GFM plugin writes a single "~", which the note format doesn't use).
   td.addRule("strike", {
     filter: (node) => ["DEL", "S", "STRIKE"].includes(node.nodeName),
@@ -37,7 +60,7 @@ export function createTurndown(dataImages: string[]): TurndownService {
   });
   td.remove(["script", "style", "meta", "link", "title", "noscript", "iframe", "object", "button", "select", "textarea"]);
 
-  // The editor's checklist markup: <li data-type="taskItem" data-checked><label><input></label><div>…</div></li>
+  // Checklists copied from another Jotr note: <li data-type="taskItem" data-checked><label><input></label><div>…</div></li>
   td.addRule("taskCheckbox", {
     filter: (node) => node.nodeName === "LABEL" && (node.parentNode as Element | null)?.getAttribute?.("data-type") === "taskItem",
     replacement: () => "",
@@ -48,7 +71,9 @@ export function createTurndown(dataImages: string[]): TurndownService {
     filter: "li",
     replacement(content, node, options) {
       // Tight lists: one item per line (the editor wraps item text in <p>); nested lines indented two spaces.
-      content = content.replace(/^\n+/, "").replace(/\s+$/, "").replace(/\n{2,}/g, "\n").replace(/\n/g, "\n  ");
+      content = content.replace(/^\n+/, "").replace(/\s+$/, "");
+      if (!content.includes("```")) content = content.replace(/\n{2,}/g, "\n");
+      content = content.replace(/\n(?=[^\n])/g, "\n  ");
       const parent = node.parentNode as Element | null;
       const el = node as Element;
       let prefix = `${options.bulletListMarker} `;
@@ -116,10 +141,7 @@ export async function htmlToMarkdown(html: string): Promise<string> {
     md = md.replace(`(QNPASTEIMG${i})`, ref ? `(${ref})` : "()");
   }
 
-  return md
-    .replace(/\r\n?/g, "\n")
-    .replace(/!\[[^\]]*\]\(\)/g, "")
-    .replace(/[ \t]+$/gm, "")
+  return trimLines(md.replace(/\r\n?/g, "\n").replace(/!\[[^\]]*\]\(\)/g, ""))
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

@@ -4,7 +4,7 @@ import type { Column, Content, ContentText, TDocumentDefinitions } from "pdfmake
 import { isSafeLink } from "../images";
 import { registerFonts, splitByScript, type FontFiles, type FontPlan } from "./fonts";
 import { fit, type ImageMap } from "./images";
-import type { Block, ExportNote, Run } from "./model";
+import { isListBlock, nesting, type Block, type ExportNote, type Run } from "./model";
 
 pdfMake.addVirtualFileSystem(vfs);
 
@@ -62,7 +62,15 @@ function checkbox(done: boolean): Column {
   };
 }
 
-function block(b: Block): Content {
+/** `width` is the space available for rules and images, which can't size themselves. */
+function block(b: Block, width = PAGE_W): Content {
+  const inset = nesting(b) * INDENT;
+  // A block inside a list item lines up with the item's text.
+  if (!isListBlock(b) && inset) return { stack: [content(b, width - inset)], margin: [inset, 0, 0, 0] };
+  return content(b, width);
+}
+
+function content(b: Block, width: number): Content {
   switch (b.type) {
     case "heading":
       return { text: runs(b.runs), style: `h${b.level}` };
@@ -91,7 +99,7 @@ function block(b: Block): Content {
       };
     case "quote":
       return {
-        table: { widths: ["*"], body: [[{ text: runs(b.runs), italics: true, color: MUTED, margin: [8, 2, 0, 2] }]] },
+        table: { widths: ["*"], body: [[{ stack: b.blocks.map((q) => block(q, width - 24)), italics: true, color: MUTED, margin: [8, 2, 0, 0] }]] },
         layout: {
           hLineWidth: () => 0,
           vLineWidth: (i: number) => (i === 0 ? 2 : 0),
@@ -108,7 +116,7 @@ function block(b: Block): Content {
     case "image": {
       const img = images.get(b.src);
       if (!img) return { text: txt(`[Image${b.alt ? `: ${b.alt}` : ""} — not available]`), italics: true, color: MUTED, margin: [0, 2, 0, 6] };
-      const size = fit(img.width * PX_TO_PT, img.height * PX_TO_PT, PAGE_W, 560);
+      const size = fit(img.width * PX_TO_PT, img.height * PX_TO_PT, width, 560);
       return { image: img.dataUrl, width: size.width, height: size.height, margin: [0, 4, 0, 8] };
     }
     case "table": {
@@ -138,7 +146,7 @@ function block(b: Block): Content {
       };
     }
     case "hr":
-      return { canvas: [{ type: "line", x1: 0, y1: 0, x2: PAGE_W, y2: 0, lineWidth: 0.75, lineColor: RULE }], margin: [0, 8, 0, 10] };
+      return { canvas: [{ type: "line", x1: 0, y1: 0, x2: width, y2: 0, lineWidth: 0.75, lineColor: RULE }], margin: [0, 8, 0, 10] };
     case "blank":
       // A small fixed gap; headings, lists and tables already carry their own spacing.
       return { text: " ", fontSize: 4, lineHeight: 1 };
@@ -160,7 +168,7 @@ function noteContent(n: ExportNote, titleStyle: "title" | "noteTitle"): Content[
     });
   }
   out.push({ canvas: [{ type: "line", x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.75, lineColor: RULE }], margin: [0, 6, 0, 12] });
-  out.push(...n.blocks.map(block));
+  out.push(...n.blocks.map((b) => block(b)));
   return out;
 }
 

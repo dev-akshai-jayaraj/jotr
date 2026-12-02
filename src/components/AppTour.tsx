@@ -103,7 +103,7 @@ export function AppTour({ settings, onFinish }: Props) {
             <Hint keys={["Ctrl", "B"]}>Bold, <Kbd>Ctrl</Kbd>+<Kbd>I</Kbd> italic</Hint>
             <Hint keys={["Ctrl", "Shift", "8"]}>Bulleted list</Hint>
             <Hint keys={["Ctrl", "Shift", "9"]}>Checklist</Hint>
-            <Hint keys={["Ctrl", "Shift", "P"]}>Preview formatting</Hint>
+            <Hint keys={["Ctrl", "Shift", "."]}>Quote the selected text</Hint>
           </ul>
         </>
       ),
@@ -117,7 +117,7 @@ export function AppTour({ settings, onFinish }: Props) {
           <ul className="mt-3 space-y-1.5 text-sm">
             <Hint keys={["Alt", "←"]}>Older note, <Kbd>Alt</Kbd>+<Kbd>→</Kbd> newer</Hint>
             <Hint keys={["Ctrl", "L"]}>Search the list of notes</Hint>
-            <Hint keys={["Alt", "N"]}>Back to a new note</Hint>
+            <Hint keys={["Ctrl", "N"]}>Start a new note</Hint>
           </ul>
         </>
       ),

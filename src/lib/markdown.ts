@@ -16,7 +16,7 @@ export function toggleTaskAt(text: string, lineIndex: number): string {
 
 /** Plain-text title for a note: its first non-empty line without Markdown markers. */
 export function noteTitle(content: string): string {
-  const line = content.split(/\r?\n/).find((l) => l.trim() && !/^\s*([-*_])(\s*\1){2,}\s*$/.test(l) && !/^\s*\|?\s*:?-{3,}/.test(l)) ?? "";
+  const line = content.split(/\r?\n|(?<!\\)<br ?\/?>/).find((l) => l.trim() && !/^\s*([-*_])(\s*\1){2,}\s*$/.test(l) && !/^\s*\|?\s*:?-{3,}/.test(l)) ?? "";
   return stripInline(line.replace(ANY_PREFIX, "")).trim() || "Untitled";
 }
 
@@ -35,6 +35,8 @@ export function noteSnippet(content: string): string {
 
 function stripInline(s: string): string {
   s = s
+    .replace(/(?<!\\)<br ?\/?>/g, " ")
+    .replace(/(?<!\\)<\/?(?:em|strong|s)>/g, "")
     .replace(/\\([\\`*_{}[\]()#+\-.!|~<>])/g, "$1")
     .replace(/!\[([^\]\n]*)\]\([^)\s]*\)/g, (_, alt: string) => (alt ? `🖼 ${alt}` : "🖼 Image"))
     .replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, "$1")

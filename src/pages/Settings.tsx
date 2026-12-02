@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertIcon, CheckIcon } from "../components/Icons";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { AlertIcon, CheckIcon, XIcon } from "../components/Icons";
 import { ConfirmDialog } from "../components/Modal";
 import { useSettings } from "../hooks/useSettings";
+import { useTauriEvent } from "../hooks/useTauriEvent";
+import { APP_SHORTCUTS, FORMAT, TABLE } from "../lib/editor/commands";
 import { displayShortcut, formatBytes, formatDate, shortcutFromEvent } from "../lib/format";
 import { PALETTES, buttonColours, getPalette } from "../lib/palettes";
 import { errorMessage, settingsService } from "../services/settingsService";
-import type { BackupInfo, CaptureBehavior, Settings, Theme } from "../types";
+import { spellService, type SpellStatus } from "../services/spellService";
+import type { BackupInfo, CaptureBehavior, Settings, Switch, Theme } from "../types";
 
 const PRESETS = ["Alt+X", "Ctrl+Shift+Q", "Ctrl+Alt+N", "Ctrl+Shift+Space", "Super+Q"];
 
@@ -24,6 +27,8 @@ export function SettingsPage() {
     },
     [setSettings],
   );
+
+  const setSwitch = (name: Switch, on: boolean) => void run(() => settingsService.setSwitch(name, on));
 
   if (!settings) {
     return <div className="p-6 text-sm text-ink-500">{loadError ?? "Loading settings…"}</div>;
@@ -64,6 +69,13 @@ export function SettingsPage() {
           />
         </label>
 
+        <Toggle
+          label="Save automatically"
+          hint="Changes to a note are saved a moment after you stop typing. A new note is saved when you close the popup or start another note."
+          checked={settings.autosave}
+          onChange={(on) => setSwitch("autosave", on)}
+        />
+
         <fieldset>
           <legend className="mb-2 text-sm">Colour profile</legend>
           <ColourProfilePicker value={settings.palette} onChange={(id) => void run(() => settingsService.setPalette(id))} />
@@ -103,6 +115,14 @@ export function SettingsPage() {
         </fieldset>
       </section>
 
+      <SpellingSection
+        settings={settings}
+        onSwitch={setSwitch}
+        onLanguage={(language) => void run(() => settingsService.setSpellLanguage(language))}
+      />
+
+      <ShortcutList />
+
       <BackupSection dataDir={settings.dataDir} />
 
       <section className="card flex items-center justify-between gap-4">
@@ -115,6 +135,143 @@ export function SettingsPage() {
         </button>
       </section>
     </div>
+  );
+}
+
+function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className={`flex items-center justify-between gap-4 ${disabled ? "opacity-50" : ""}`}>
+      <span>
+        <span className="block text-sm">{label}</span>
+        <span className="block text-xs text-ink-500">{hint}</span>
+      </span>
+      <input type="checkbox" className="toggle" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+const languageNames = new Intl.DisplayNames(undefined, { type: "language" });
+function languageName(tag: string): string {
+  try {
+    return languageNames.of(tag) ?? tag;
+  } catch {
+    return tag; // not a standard language tag
+  }
+}
+
+function SpellingSection({ settings, onSwitch, onLanguage }: { settings: Settings; onSwitch: (name: Switch, on: boolean) => void; onLanguage: (language: string) => void }) {
+  const [status, setStatus] = useState<SpellStatus | null>(null);
+  const [words, setWords] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    spellService.status().then(setStatus, (e) => setError(errorMessage(e)));
+  }, [settings.spellLanguage]);
+
+  const loadWords = useCallback(() => {
+    spellService.ignored(null).then(
+      (w) => setWords(w.all),
+      (e) => setError(errorMessage(e)),
+    );
+  }, []);
+  useEffect(loadWords, [loadWords]);
+  useTauriEvent("ignored-words-changed", loadWords);
+
+  const { spellLanguage } = settings;
+  const known = status?.languages ?? [];
+  return (
+    <section className="card space-y-4">
+      <h2 className="text-sm font-semibold">Spelling</h2>
+      <Toggle
+        label="Check spelling"
+        hint="Underlines misspelled words. Right-click one for suggestions. Works offline, using Windows."
+        checked={settings.spellcheck}
+        onChange={(on) => onSwitch("spellcheck", on)}
+      />
+      <Toggle
+        label="Auto-correct"
+        hint="Fixes a short list of common English typos, such as “teh”, as you type. Press Ctrl+Z to undo a correction."
+        checked={settings.autocorrect}
+        disabled={!settings.spellcheck}
+        onChange={(on) => onSwitch("autocorrect", on)}
+      />
+      <label className="flex items-center justify-between gap-4">
+        <span>
+          <span className="block text-sm">Language</span>
+          <span className="block text-xs text-ink-500">Add more in Windows Settings › Time & language › Language & region.</span>
+        </span>
+        <select className="input max-w-64 py-1.5 text-sm" value={spellLanguage} disabled={!settings.spellcheck || !known.length} onChange={(e) => onLanguage(e.target.value)}>
+          <option value="auto">Automatic{spellLanguage === "auto" && status?.language ? ` (${languageName(status.language)})` : ""}</option>
+          {spellLanguage !== "auto" && !known.includes(spellLanguage) && <option value={spellLanguage}>{languageName(spellLanguage)} (not installed)</option>}
+          {known.map((tag) => (
+            <option key={tag} value={tag}>
+              {languageName(tag)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {status && !status.language && (
+        <p role="status" className="text-xs text-red-600 dark:text-red-400">
+          Windows can't check this language on this computer, so basic checking is used instead, without auto-correct or ignored words.
+        </p>
+      )}
+      <div>
+        <p className="text-sm">Words ignored in all notes</p>
+        {words.length === 0 ? (
+          <p className="text-xs text-ink-500">None yet. To add one, right-click an underlined word.</p>
+        ) : (
+          <ul className="mt-2 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+            {words.map((word) => (
+              <li key={word} className="inline-flex items-center gap-1 rounded-full border border-ink-200 py-0.5 pr-1 pl-2.5 text-xs dark:border-ink-700">
+                {word}
+                <button
+                  type="button"
+                  className="focus-ring rounded-full p-0.5 text-ink-500 hover:text-red-600"
+                  aria-label={`Stop ignoring ${word}`}
+                  title="Stop ignoring"
+                  onClick={() => void spellService.stopIgnoring(word, null).catch((e) => setError(errorMessage(e)))}
+                >
+                  <XIcon width={11} height={11} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ShortcutList() {
+  const groups: [string, { label: string; keys: string }[]][] = [
+    ["Notes", APP_SHORTCUTS],
+    ["Formatting", Object.values(FORMAT)],
+    ["Tables (with the cursor in a table)", Object.values(TABLE)],
+  ];
+  return (
+    <section className="card space-y-4">
+      <h2 className="text-sm font-semibold">Keyboard shortcuts</h2>
+      {groups.map(([title, items]) => (
+        <div key={title}>
+          <h3 className="mb-1.5 text-xs font-medium text-ink-500">{title}</h3>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+            {items.map((item) => (
+              <Fragment key={item.label}>
+                <dt>{item.label}</dt>
+                <dd>
+                  <kbd className="kbd">{item.keys}</kbd>
+                </dd>
+              </Fragment>
+            ))}
+          </dl>
+        </div>
+      ))}
+    </section>
   );
 }
 
