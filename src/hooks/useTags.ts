@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { tagService } from "../services/tagService";
 import { errorMessage } from "../services/settingsService";
 import type { TagWithCount } from "../types";
+import { useRefreshOnShow } from "./useRefreshOnShow";
 import { useTauriEvent } from "./useTauriEvent";
 
 export function useTags() {
@@ -24,6 +25,7 @@ export function useTags() {
     void reload();
   }, [reload]);
   useTauriEvent("tags-changed", () => void reload());
+  useRefreshOnShow(() => void reload());
 
   return { tags, error, loaded, reload };
 }

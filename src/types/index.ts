@@ -44,6 +44,8 @@ export interface Settings {
   theme: Theme;
   captureBehavior: CaptureBehavior;
   dataDir: string;
+  /** Not the installed app: a development build, or one using another notes folder. */
+  development: boolean;
   /** First-run tour finished or skipped. */
   onboarded: boolean;
   /** Colour profile id (see lib/palettes.ts). */

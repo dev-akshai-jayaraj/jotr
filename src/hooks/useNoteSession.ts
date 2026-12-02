@@ -4,6 +4,7 @@ import { NoteSession, type SessionBackend } from "../lib/noteSession";
 import { isConflict, isMissing, noteService } from "../services/noteService";
 import { errorMessage } from "../services/settingsService";
 import type { Note } from "../types";
+import { useRefreshOnShow } from "./useRefreshOnShow";
 import { useTauriEvent } from "./useTauriEvent";
 
 const backend: SessionBackend = { load: noteService.get, save: noteService.update, isConflict, isMissing, message: errorMessage };
@@ -38,6 +39,7 @@ export function useNoteSession(note: Note | null, autosave: boolean) {
   // Turning auto-save on also saves what's already there.
   useEffect(() => session?.schedule(), [session, autosave]);
   useTauriEvent("notes-changed", () => void session?.refresh());
+  useRefreshOnShow(() => void session?.refresh());
 
   return { session, state };
 }

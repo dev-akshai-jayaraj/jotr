@@ -234,6 +234,12 @@ pub struct AppState {
     pub exports: Mutex<Vec<PathBuf>>,
 }
 
+/// A build made from the source code, or one pointed at another notes folder. It looks like
+/// the installed Jotr but may use different notes, so it labels itself everywhere.
+pub fn is_development() -> bool {
+    cfg!(debug_assertions) || ["JOTR_DATA_DIR", "QUICKNOTES_DATA_DIR"].iter().any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty()))
+}
+
 impl AppState {
     pub fn db(&self) -> AppResult<MutexGuard<'_, Connection>> {
         self.db.lock().map_err(|_| AppError::Other("The database is unavailable. Please restart Jotr.".into()))

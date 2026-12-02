@@ -10,6 +10,7 @@ import { RichEditor, type RichEditorHandle } from "../components/RichEditor";
 import { RichToolbar, type RichToolbarHandle } from "../components/RichToolbar";
 import { TagSelector } from "../components/TagSelector";
 import { useNoteSession } from "../hooks/useNoteSession";
+import { useRefreshOnShow } from "../hooks/useRefreshOnShow";
 import { useSettings } from "../hooks/useSettings";
 import { useTags } from "../hooks/useTags";
 import { useTauriEvent } from "../hooks/useTauriEvent";
@@ -122,6 +123,7 @@ export function QuickCapture() {
   }, []);
   useEffect(() => void loadNotes(), [loadNotes]);
   useTauriEvent("notes-changed", () => void loadNotes());
+  useRefreshOnShow(() => void loadNotes());
 
   useEffect(() => {
     if (draft.content || draft.title || draft.tagIds.length || draft.ignoredWords.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -547,6 +549,11 @@ export function QuickCapture() {
     >
       <header data-tauri-drag-region className="on-plum flex h-10 shrink-0 items-center gap-2 px-3 select-none">
         <JotrMark size={18} className="shrink-0" title="Jotr" />
+        {settings?.development && (
+          <span className="shrink-0 rounded bg-amber-400 px-1.5 py-px text-[10px] font-bold text-ink-950" title={`Development build. Notes folder: ${settings.dataDir}`}>
+            DEV
+          </span>
+        )}
         <button type="button" className="icon-btn" title="All notes (Ctrl+L)" aria-label="All notes" onClick={() => setListOpen((o) => !o)} tabIndex={-1}>
           <NotesIcon width={14} height={14} />
         </button>

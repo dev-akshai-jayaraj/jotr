@@ -54,8 +54,13 @@ pub fn update_note(
     tag_ids: Vec<String>,
     expected: Option<String>,
 ) -> AppResult<Note> {
-    let result = notes::update(&mut *state.db()?, &id, title.as_deref().unwrap_or(""), &content, &tag_ids, expected.as_deref());
+    let mut conn = state.db()?;
+    let tags_before = notes::get(&conn, &id).map(|n| n.tags);
+    let result = notes::update(&mut conn, &id, title.as_deref().unwrap_or(""), &content, &tag_ids, expected.as_deref());
+    drop(conn);
     match &result {
+        // The tag list shows how many notes have each tag.
+        Ok(note) if tags_before.is_ok_and(|before| before != note.tags) => count_changed(&app),
         Ok(_) => changed(&app),
         Err(e) => log::error!("Failed to update note {id}: {e}"),
     }

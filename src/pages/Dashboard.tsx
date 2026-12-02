@@ -15,6 +15,7 @@ import { NoteCard } from "../components/NoteCard";
 import { SearchBar } from "../components/SearchBar";
 import { TagSelector } from "../components/TagSelector";
 import { useNoteSession } from "../hooks/useNoteSession";
+import { useRefreshOnShow } from "../hooks/useRefreshOnShow";
 import { useSettings } from "../hooks/useSettings";
 import { useTags } from "../hooks/useTags";
 import { useTauriEvent } from "../hooks/useTauriEvent";
@@ -35,10 +36,16 @@ const NAV: { id: DashboardView; label: string; icon: typeof NotesIcon }[] = [
 
 export function Dashboard() {
   const [view, setView] = useState<DashboardView>("notes");
+  /** Changes on every tab click, so even the current tab loads its data again. */
+  const [visit, setVisit] = useState(0);
+  const open = (v: DashboardView) => {
+    setView(v);
+    setVisit((n) => n + 1);
+  };
   const { settings, setSettings } = useSettings();
 
   useTauriEvent<DashboardView>("dashboard:navigate", (v) => {
-    if (NAV.some((n) => n.id === v)) setView(v);
+    if (NAV.some((n) => n.id === v)) open(v);
   });
 
   useEffect(() => {
@@ -59,7 +66,7 @@ export function Dashboard() {
   }, [settings?.onboarded]); // eslint-disable-line react-hooks/exhaustive-deps
   const finishTour = async (tryIt: boolean, autostart: boolean | null) => {
     setTourHidden(true);
-    setView("notes");
+    open("notes");
     if (autostart !== null && settings && autostart !== settings.autostart) {
       try {
         setSettings(await settingsService.setAutostart(autostart));
@@ -82,6 +89,14 @@ export function Dashboard() {
           <JotrMark size={28} className="shrink-0 drop-shadow-sm" />
           <span className="text-[15px] font-semibold tracking-tight">Jotr</span>
         </div>
+        {settings?.development && (
+          <p
+            className="-mt-4 mb-5 rounded-md bg-amber-400 px-2 py-1 text-[11px] leading-snug font-semibold text-ink-950"
+            title={settings.dataDir}
+          >
+            Development build. Its notes are kept apart from the installed Jotr.
+          </p>
+        )}
         <button type="button" className="btn-primary mb-5 w-full justify-center py-2" title="New note (Ctrl+N)" onClick={() => void windowService.openCapture()}>
           <PlusIcon width={14} height={14} /> New note
         </button>
@@ -98,7 +113,7 @@ export function Dashboard() {
             <li key={id} className="mb-0.5">
               <button
                 type="button"
-                onClick={() => setView(id)}
+                onClick={() => open(id)}
                 aria-current={view === id ? "page" : undefined}
                 className={`focus-ring relative flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm transition-colors duration-200 ${
                   view === id ? "font-medium text-ivory" : "text-ivory/60 hover:bg-white/5 hover:text-ivory"
@@ -113,7 +128,7 @@ export function Dashboard() {
           Capture anywhere with <br />
           <kbd className="kbd">{displayShortcut(settings?.activeShortcut)}</kbd>
           {settings?.shortcutError && (
-            <button type="button" className="link mt-1 flex items-center gap-1 text-accent-300!" onClick={() => setView("settings")}>
+            <button type="button" className="link mt-1 flex items-center gap-1 text-accent-300!" onClick={() => open("settings")}>
               <AlertIcon width={12} height={12} /> Shortcut issue
             </button>
           )}
@@ -121,7 +136,7 @@ export function Dashboard() {
       </nav>
 
       <main className="min-w-0 flex-1 overflow-y-auto">
-        <div key={view} className="anim-view-in">
+        <div key={`${view}-${visit}`} className="anim-view-in">
           {view === "notes" && <NotesView />}
           {view === "tags" && <TagManager />}
           {view === "trash" && <TrashPage />}
@@ -186,6 +201,7 @@ function NotesView() {
     void load();
   }, [load]);
   useTauriEvent("notes-changed", () => void load());
+  useRefreshOnShow(() => void load());
 
   const pinned = useMemo(() => notes.filter((n) => n.isPinned), [notes]);
   const others = useMemo(() => notes.filter((n) => !n.isPinned), [notes]);
@@ -252,7 +268,7 @@ function NotesView() {
 
   return (
     <div className="mx-auto max-w-6xl px-8 pb-8">
-      <div className="sticky top-0 z-10 -mx-8 mb-5 border-b border-ink-200/70 bg-ivory/80 px-8 pt-5 pb-3 backdrop-blur-md backdrop-saturate-150 dark:border-ink-800 dark:bg-ink-900/80">
+      <div className="sticky top-0 z-20 -mx-8 mb-5 border-b border-ink-200/70 bg-ivory/80 px-8 pt-5 pb-3 backdrop-blur-md backdrop-saturate-150 dark:border-ink-800 dark:bg-ink-900/80">
         <div className="mb-3 flex items-baseline justify-between">
           <h1 className="text-2xl font-semibold tracking-tight">Notes</h1>
           {total !== null && total > 0 && (

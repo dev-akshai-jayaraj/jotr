@@ -28,6 +28,8 @@ pub struct SettingsDto {
     pub onboarded: bool,
     /// Selected colour profile id.
     pub palette: String,
+    /// Not the installed app: a development build, or one using another notes folder.
+    pub development: bool,
     pub autosave: bool,
     pub spellcheck: bool,
     pub autocorrect: bool,
@@ -47,6 +49,7 @@ fn build(app: &AppHandle, state: &AppState) -> AppResult<SettingsDto> {
         theme: store::get_or(&conn, KEY_THEME, "system")?,
         capture_behavior: store::get_or(&conn, KEY_CAPTURE_BEHAVIOR, "close")?,
         data_dir: state.paths.root.display().to_string(),
+        development: crate::state::is_development(),
         onboarded: store::get(&conn, KEY_ONBOARDED)?.is_some(),
         palette: store::get_or(&conn, KEY_PALETTE, PALETTES[0])?,
         autosave: store::is_on(&conn, "autosave")?,

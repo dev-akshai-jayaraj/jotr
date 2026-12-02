@@ -165,6 +165,13 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         shortcut: Mutex::new(status.clone()),
         exports: Mutex::new(Vec::new()),
     });
+    if state::is_development() {
+        for label in [windows::CAPTURE, windows::DASHBOARD] {
+            if let Some(w) = handle.get_webview_window(label) {
+                let _ = w.set_title("Jotr (development)");
+            }
+        }
+    }
     app.manage(exit::ExitState::default());
     tray::create(&handle, &status)?;
 

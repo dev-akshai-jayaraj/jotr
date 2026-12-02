@@ -4,6 +4,7 @@ import { MarkdownView } from "../components/MarkdownView";
 import { ConfirmDialog } from "../components/Modal";
 import { showToast } from "../components/Overlays";
 import { TagBadge } from "../components/TagBadge";
+import { useRefreshOnShow } from "../hooks/useRefreshOnShow";
 import { useTauriEvent } from "../hooks/useTauriEvent";
 import { formatDate, relativeTime } from "../lib/format";
 import { noteName } from "../lib/markdown";
@@ -29,6 +30,7 @@ export function TrashPage() {
   }, []);
   useEffect(() => void load(), [load]);
   useTauriEvent("notes-changed", () => void load());
+  useRefreshOnShow(() => void load());
 
   const run = async (action: () => Promise<void>, message: string) => {
     setBusy(true);

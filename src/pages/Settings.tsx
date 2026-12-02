@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { AlertIcon, CheckIcon, XIcon } from "../components/Icons";
 import { ConfirmDialog } from "../components/Modal";
 import { useSettings } from "../hooks/useSettings";
+import { useRefreshOnShow } from "../hooks/useRefreshOnShow";
 import { useTauriEvent } from "../hooks/useTauriEvent";
 import { APP_SHORTCUTS, FORMAT, TABLE } from "../lib/editor/commands";
 import { displayShortcut, formatBytes, formatDate, shortcutFromEvent } from "../lib/format";
@@ -176,6 +177,7 @@ function SpellingSection({ settings, onSwitch, onLanguage }: { settings: Setting
   }, []);
   useEffect(loadWords, [loadWords]);
   useTauriEvent("ignored-words-changed", loadWords);
+  useRefreshOnShow(loadWords);
 
   const { spellLanguage } = settings;
   const known = status?.languages ?? [];
@@ -430,6 +432,7 @@ function BackupSection({ dataDir }: { dataDir: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+  useRefreshOnShow(() => void load());
 
   const backupNow = async () => {
     setBusy(true);
