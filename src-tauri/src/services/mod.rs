@@ -1,7 +1,9 @@
 pub mod backup;
+pub mod ignored_words;
 pub mod images;
 pub mod notes;
 pub mod settings;
+pub mod spell;
 pub mod tags;
 
 use chrono::{SecondsFormat, Utc};

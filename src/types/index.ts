@@ -16,7 +16,10 @@ export interface Note {
   content: string;
   isPinned: boolean;
   createdAt: string;
+  /** Changes with every edit, so it also identifies a version of the note. */
   updatedAt: string;
+  /** Set while the note is in Trash. */
+  deletedAt: string | null;
   tags: Tag[];
 }
 
@@ -41,11 +44,21 @@ export interface Settings {
   theme: Theme;
   captureBehavior: CaptureBehavior;
   dataDir: string;
+  /** Not the installed app: a development build, or one using another notes folder. */
+  development: boolean;
   /** First-run tour finished or skipped. */
   onboarded: boolean;
   /** Colour profile id (see lib/palettes.ts). */
   palette: string;
+  autosave: boolean;
+  spellcheck: boolean;
+  autocorrect: boolean;
+  /** "auto" or a language tag such as "en-GB". */
+  spellLanguage: string;
 }
+
+/** On/off settings (SWITCHES in services/settings.rs). */
+export type Switch = "autosave" | "spellcheck" | "autocorrect";
 
 export interface BackupInfo {
   name: string;
@@ -53,4 +66,4 @@ export interface BackupInfo {
   createdAt: string;
 }
 
-export type DashboardView = "notes" | "tags" | "settings";
+export type DashboardView = "notes" | "tags" | "trash" | "settings";

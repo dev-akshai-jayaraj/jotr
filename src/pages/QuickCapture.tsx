@@ -2,54 +2,60 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { ExportMenu } from "../components/ExportMenu";
 import { JotrMark } from "../components/JotrMark";
-import { AlertIcon, CalendarIcon, CheckIcon, NotesIcon, PinIcon, PlusIcon, XIcon } from "../components/Icons";
+import { AlertIcon, CalendarIcon, CheckIcon, NotesIcon, PinIcon, PlusIcon, TrashIcon, XIcon } from "../components/Icons";
+import { hideToast, showToast } from "../components/Overlays";
+import { SessionProblem } from "../components/SessionProblem";
 import { NoteSwitcher } from "../components/NoteSwitcher";
 import { RichEditor, type RichEditorHandle } from "../components/RichEditor";
 import { RichToolbar, type RichToolbarHandle } from "../components/RichToolbar";
 import { TagSelector } from "../components/TagSelector";
+import { useNoteSession } from "../hooks/useNoteSession";
+import { useRefreshOnShow } from "../hooks/useRefreshOnShow";
 import { useSettings } from "../hooks/useSettings";
 import { useTags } from "../hooks/useTags";
 import { useTauriEvent } from "../hooks/useTauriEvent";
+import { addExitGuard } from "../lib/exitGuard";
 import { displayShortcut, formatDate, formatDay, formatFullDate, relativeTime } from "../lib/format";
-import { noteTitle } from "../lib/markdown";
+import { noteName, noteTitle } from "../lib/markdown";
+import type { Editable } from "../lib/noteSession";
 import { noteService } from "../services/noteService";
 import { errorMessage, windowService } from "../services/settingsService";
 import type { Note } from "../types";
 
 const DRAFT_KEY = "qn-capture-draft";
 
-interface Editable {
-  title: string;
-  content: string;
-  tagIds: string[];
+/** A new note that isn't saved yet. It's kept in local storage, so it survives a restart. */
+interface Draft extends Editable {
+  /** Words the spell checker ignores; they become the note's own when it's saved. */
+  ignoredWords: string[];
 }
 
-function loadDraft(): Editable {
+const EMPTY_DRAFT: Draft = { title: "", content: "", tagIds: [], ignoredWords: [] };
+
+function loadDraft(): Draft {
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
     if (raw) {
-      const d = JSON.parse(raw) as Editable;
-      return { title: d.title ?? "", content: d.content ?? "", tagIds: Array.isArray(d.tagIds) ? d.tagIds : [] };
+      const d = JSON.parse(raw) as Partial<Draft>;
+      const list = (v: unknown): string[] => (Array.isArray(v) ? v : []);
+      return { title: d.title ?? "", content: d.content ?? "", tagIds: list(d.tagIds), ignoredWords: list(d.ignoredWords) };
     }
   } catch {
     /* ignore corrupt draft */
   }
-  return { title: "", content: "", tagIds: [] };
+  return EMPTY_DRAFT;
 }
 
-const toEditable = (n: Note): Editable => ({ title: n.title, content: n.content, tagIds: n.tags.map((t) => t.id) });
-const sameTags = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
 const byNewest = (a: Note, b: Note) => b.createdAt.localeCompare(a.createdAt);
 
 type Mode = "edit" | "confirm-close" | "confirm-switch" | "confirm-clear";
 type Target = string | null; // note id, or null for the new-note draft
 
 export function QuickCapture() {
-  const [draft, setDraft] = useState<Editable>(loadDraft);
+  const [draft, setDraft] = useState<Draft>(loadDraft);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [viewId, setViewId] = useState<Target>(null);
-  /** Unsaved edits to the viewed note; null = showing it exactly as saved. */
-  const [edit, setEdit] = useState<Editable | null>(null);
+  /** The saved note being shown (as it was when opened); null = the new-note draft. */
+  const [opened, setOpened] = useState<Note | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [pending, setPending] = useState<Target>(null);
   const [mode, setMode] = useState<Mode>("edit");
@@ -73,11 +79,16 @@ export function QuickCapture() {
   const { tags } = useTags();
   const { settings } = useSettings();
 
-  const viewing = viewId ? (notes.find((n) => n.id === viewId) ?? null) : null;
-  const pos = viewing ? notes.indexOf(viewing) : -1;
-  const current: Editable = viewing ? (edit ?? toEditable(viewing)) : draft;
-  const existingDirty = !!(viewing && edit && (edit.title !== viewing.title || edit.content !== viewing.content || !sameTags(edit.tagIds, viewing.tags.map((t) => t.id))));
-  const dirty = viewing ? existingDirty : (draft.content + draft.title).trim().length > 0;
+  const autosave = settings?.autosave ?? true;
+
+  const { session, state: note } = useNoteSession(opened, autosave);
+  const viewId = opened?.id ?? null;
+  const viewing = note?.note ?? null;
+  const pos = viewId ? notes.findIndex((n) => n.id === viewId) : -1;
+  const pinned = pos >= 0 ? notes[pos].isPinned : (viewing?.isPinned ?? false);
+  const current: Editable = note?.value ?? draft;
+  const existingDirty = note?.dirty ?? false;
+  const dirty = note ? existingDirty : (draft.content + draft.title).trim().length > 0;
 
   /** What's on screen right now as a Note (used for export — works for unsaved text too). */
   const currentAsNote = (): Note => {
@@ -86,55 +97,53 @@ export function QuickCapture() {
       id: viewing?.id ?? "draft",
       title: current.title,
       content: current.content,
-      isPinned: viewing?.isPinned ?? false,
+      isPinned: pinned,
       createdAt: viewing?.createdAt ?? now,
       updatedAt: existingDirty ? now : (viewing?.updatedAt ?? now),
+      deletedAt: null,
       tags: tags.filter((t) => current.tagIds.includes(t.id)),
     };
   };
 
   const updateCurrent = (fn: (c: Editable) => Editable) => {
-    if (viewing) setEdit((e) => fn(e ?? toEditable(viewing)));
-    else setDraft(fn);
+    if (session) session.change(fn);
+    else setDraft((d) => ({ ...d, ...fn(d) }));
   };
 
   // ---- data -------------------------------------------------------------
+  const lastLoad = useRef(0);
   const loadNotes = useCallback(async () => {
+    const load = ++lastLoad.current;
     try {
-      setNotes((await noteService.list({ query: "", tagIds: [], matchAll: false, sort: "newest" })).sort(byNewest));
+      const list = await noteService.list({ query: "", tagIds: [], matchAll: false, sort: "newest" });
+      if (load === lastLoad.current) setNotes(list.sort(byNewest)); // a newer request replaces this one
     } catch (e) {
       setError(errorMessage(e));
     }
   }, []);
   useEffect(() => void loadNotes(), [loadNotes]);
   useTauriEvent("notes-changed", () => void loadNotes());
+  useRefreshOnShow(() => void loadNotes());
 
   useEffect(() => {
-    if (draft.content || draft.title || draft.tagIds.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    if (draft.content || draft.title || draft.tagIds.length || draft.ignoredWords.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     else localStorage.removeItem(DRAFT_KEY);
   }, [draft]);
 
   // Drop selections for tags deleted elsewhere.
   useEffect(() => {
     if (!tags.length) return;
-    const prune = (c: Editable) => {
-      const valid = c.tagIds.filter((id) => tags.some((t) => t.id === id));
-      return valid.length === c.tagIds.length ? c : { ...c, tagIds: valid };
-    };
-    setDraft(prune);
-    setEdit((e) => (e ? prune(e) : e));
+    setDraft((d) => {
+      const valid = d.tagIds.filter((id) => tags.some((t) => t.id === id));
+      return valid.length === d.tagIds.length ? d : { ...d, tagIds: valid };
+    });
   }, [tags]);
 
-  // The viewed note was deleted elsewhere: keep any unsaved edits as the draft.
+  // The note was deleted elsewhere. Nothing unsaved here: leave it. Otherwise SessionProblem asks.
+  const gone = note?.problem?.kind === "gone";
   useEffect(() => {
-    if (!viewId || notes.some((n) => n.id === viewId)) return;
-    if (edit?.content.trim() && !draft.content.trim()) {
-      setDraft(edit);
-      setError("That note was deleted elsewhere. Your unsaved changes were kept as a new note.");
-    }
-    setViewId(null);
-    setEdit(null);
-  }, [notes, viewId, edit, draft.content]);
+    if (gone && !existingDirty) setOpened(null);
+  }, [gone, existingDirty]);
 
   // ---- focus & navigation ----------------------------------------------
   const focusEditor = useCallback(() => {
@@ -148,8 +157,7 @@ export function QuickCapture() {
   };
 
   const doSwitch = (target: Target) => {
-    setViewId(target);
-    setEdit(null);
+    setOpened(target ? (notes.find((n) => n.id === target) ?? null) : null);
     setMode("edit");
     setError(null);
     setListOpen(false);
@@ -159,13 +167,16 @@ export function QuickCapture() {
   const navigate = (target: Target, direction?: "left" | "right") => {
     setListOpen(false);
     if (target === viewId) return;
-    if (existingDirty) {
+    const go = () => {
+      setSlide(direction ?? null);
+      doSwitch(target);
+    };
+    if (!existingDirty) go();
+    else if (autosave) void saveThen(go);
+    else {
       setPending(target);
       setMode("confirm-switch");
-      return;
     }
-    setSlide(direction ?? null);
-    doSwitch(target);
   };
 
   const older = () => {
@@ -185,49 +196,142 @@ export function QuickCapture() {
   };
 
   // ---- save / close -----------------------------------------------------
+  /** Turns the draft into a saved note. Calls that overlap share one save, so it's never saved twice. */
+  const creating = useRef<Promise<boolean> | null>(null);
+  const saveDraft = (): Promise<boolean> => {
+    const run = async () => {
+      setSaving(true);
+      setError(null);
+      try {
+        // The editor is only cleared once the database transaction has completed.
+        const created = await noteService.create({ title: draft.title, content: draft.content, tagIds: draft.tagIds }, draft.ignoredWords);
+        setNotes((ns) => [created, ...ns.filter((n) => n.id !== created.id)].sort(byNewest));
+        setDraft(EMPTY_DRAFT);
+        localStorage.removeItem(DRAFT_KEY);
+        return true;
+      } catch (e) {
+        setError(`Could not save: ${errorMessage(e)} Your note is still here.`);
+        return false;
+      } finally {
+        creating.current = null;
+        setSaving(false);
+      }
+    };
+    return (creating.current ??= run());
+  };
+
+  /** Ctrl+Enter and the Save button. */
   const save = async (after?: () => void) => {
     if (saving) return;
-    if (!current.content.trim()) {
-      setError(viewing ? "A note cannot be empty." : "Write something before saving.");
+    const isDraft = !session;
+    if (isDraft && !draft.content.trim()) {
+      setError("Write something before saving.");
       setMode("edit");
       focusEditor();
       return;
     }
-    setSaving(true);
-    setError(null);
+    const saved = await (session ? session.flush() : saveDraft());
+    setMode("edit");
+    if (!saved) return; // the reason is on screen
+    if (after) after();
+    else if (isDraft && settings?.captureBehavior !== "clear") hide();
+    else {
+      showFlash("Saved");
+      if (isDraft) focusEditor();
+    }
+  };
+
+  /** Auto-save: leaves the note once everything is saved. If that fails, stays and shows why. */
+  const leaving = useRef(false);
+  const saveThen = async (next: () => void, withDraft = false) => {
+    if (leaving.current) return;
+    leaving.current = true;
     try {
-      // The editor is only cleared once the database transaction has completed.
-      if (viewing) {
-        const updated = await noteService.update(viewing.id, current.title, current.content, current.tagIds);
-        setNotes((ns) => ns.map((n) => (n.id === updated.id ? updated : n)));
-        setEdit(null);
-        setMode("edit");
-        showFlash("Saved");
-        after?.();
-      } else {
-        const created = await noteService.create(current.title, current.content, current.tagIds);
-        setNotes((ns) => [created, ...ns.filter((n) => n.id !== created.id)].sort(byNewest));
-        setDraft({ title: "", content: "", tagIds: [] });
-        localStorage.removeItem(DRAFT_KEY);
-        setMode("edit");
-        if (after) after();
-        else if (settings?.captureBehavior === "clear") {
-          showFlash("Saved");
-          focusEditor();
-        } else hide();
-      }
-    } catch (e) {
-      setError(`Could not save: ${errorMessage(e)} Your changes are still here.`);
-      setMode("edit");
+      if (session && !(await session.flush())) return;
+      if (withDraft && draft.content.trim() && !(await saveDraft())) return;
+      next();
     } finally {
-      setSaving(false);
+      leaving.current = false;
     }
   };
 
   const requestClose = () => {
     setListOpen(false);
-    if (dirty) setMode("confirm-close");
+    if (autosave) void saveThen(hide, true);
+    else if (dirty) setMode("confirm-close");
     else hide();
+  };
+
+  /** Ctrl+N / Alt+N: a blank note. A draft with text is saved first. */
+  const newNote = () => {
+    setListOpen(false);
+    if (session) return navigate(null, "right");
+    if (!draft.content.trim()) return focusEditor();
+    if (autosave) {
+      void saveThen(() => {
+        showFlash("Saved");
+        focusEditor();
+      }, true);
+    } else {
+      setPending(null);
+      setMode("confirm-switch");
+    }
+  };
+
+  /** Moves the note to Trash, with its latest changes, and shows the next one. */
+  const moveToTrash = async () => {
+    if (!session) {
+      if (draft.content || draft.title || draft.tagIds.length) setMode("confirm-clear");
+      return;
+    }
+    if (leaving.current) return;
+    leaving.current = true;
+    try {
+      // An emptied note can't be saved, so its last saved version goes to Trash.
+      if (!(await session.flush()) && session.getState().problem?.kind !== "empty") return;
+      const { id } = session;
+      const name = noteName(session.getState().note).slice(0, 40);
+      setSaving(true);
+      session.close();
+      try {
+        await noteService.trash(id);
+      } catch (e) {
+        session.reopen();
+        throw e;
+      }
+      const next = notes[pos + 1] ?? notes[pos - 1] ?? null;
+      doSwitch(next?.id ?? null);
+      showToast(`Moved “${name}” to Trash`, {
+        action: {
+          label: "Undo",
+          run: () =>
+            void noteService.restore(id).then(
+              () => showFlash("Restored"),
+              (e) => setError(errorMessage(e)),
+            ),
+        },
+      });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+      leaving.current = false;
+    }
+  };
+
+  // Quitting waits for a draft that is being saved. Other drafts are safe in local storage.
+  useEffect(() => addExitGuard(async () => (creating.current ? creating.current : true)), []);
+
+  /** The note was deleted elsewhere: save the text here as a new note. */
+  const keepAsNew = async () => {
+    if (!session) return;
+    try {
+      const created = await noteService.create(session.getState().value);
+      session.close();
+      setOpened(created);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   };
 
   const backToEditing = () => {
@@ -238,10 +342,9 @@ export function QuickCapture() {
   useTauriEvent("capture:opened", () => {
     playOpen();
     // Each time the popup opens it starts on the new-note draft.
-    if (!existingDirty) {
-      setViewId(null);
-      setEdit(null);
-    }
+    if (!existingDirty) setOpened(null);
+    else if (autosave) void saveThen(() => setOpened(null));
+    hideToast();
     setMode("edit");
     setListOpen(false);
     setError(null);
@@ -252,8 +355,9 @@ export function QuickCapture() {
 
   // ---- keyboard ---------------------------------------------------------
   const onKey = (e: KeyboardEvent) => {
-    if (listOpen) return; // the switcher handles its own keys
     const key = e.key.toLowerCase();
+    const isNew = (e.altKey !== e.ctrlKey) && !e.shiftKey && key === "n";
+    if (listOpen && !isNew) return; // the switcher handles its own keys
 
     if (mode !== "edit") {
       if (e.key === "Escape") {
@@ -273,13 +377,18 @@ export function QuickCapture() {
     } else if (e.key === "Escape") {
       e.preventDefault();
       requestClose();
-    } else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    } else if (e.ctrlKey && e.altKey) {
+      return; // AltGr characters, and the editor's table shortcuts
+    } else if (e.altKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault(); // also stops WebView back/forward navigation
       if (e.key === "ArrowLeft") older();
       else newer();
-    } else if (e.altKey && key === "n") {
+    } else if (isNew) {
       e.preventDefault();
-      navigate(null, "right");
+      newNote();
+    } else if (e.ctrlKey && e.shiftKey && key === "d") {
+      e.preventDefault();
+      void moveToTrash();
     } else if (e.ctrlKey && !e.shiftKey && key === "l") {
       e.preventDefault();
       setListOpen(true);
@@ -440,6 +549,11 @@ export function QuickCapture() {
     >
       <header data-tauri-drag-region className="on-plum flex h-10 shrink-0 items-center gap-2 px-3 select-none">
         <JotrMark size={18} className="shrink-0" title="Jotr" />
+        {settings?.development && (
+          <span className="shrink-0 rounded bg-amber-400 px-1.5 py-px text-[10px] font-bold text-ink-950" title={`Development build. Notes folder: ${settings.dataDir}`}>
+            DEV
+          </span>
+        )}
         <button type="button" className="icon-btn" title="All notes (Ctrl+L)" aria-label="All notes" onClick={() => setListOpen((o) => !o)} tabIndex={-1}>
           <NotesIcon width={14} height={14} />
         </button>
@@ -454,11 +568,11 @@ export function QuickCapture() {
         <div data-tauri-drag-region className="min-w-0 flex-1 truncate text-xs text-ivory">
           {viewing ? (
             <span data-tauri-drag-region title={`Created ${formatDate(viewing.createdAt)}`}>
-              {viewing.isPinned && <PinIcon width={11} height={11} className="mr-1 inline text-accent-300" />}
+              {pinned && <PinIcon width={11} height={11} className="mr-1 inline text-accent-300" />}
               <span className="font-medium">{relativeTime(viewing.createdAt)}</span>
               <span className="muted">
                 {" "}· {pos + 1} of {notes.length}
-                {existingDirty && " · edited"}
+                {existingDirty && (autosave && !note?.problem ? " · saving…" : " · not saved")}
               </span>
             </span>
           ) : (
@@ -484,7 +598,10 @@ export function QuickCapture() {
         />
         {viewing && (
           <>
-            <button type="button" className="icon-btn" onClick={() => navigate(null, "right")} title="New note (Alt+N)" aria-label="New note" tabIndex={-1}>
+            <button type="button" className="icon-btn" onClick={() => void moveToTrash()} title="Move to Trash (Ctrl+Shift+D)" aria-label="Move to Trash" tabIndex={-1}>
+              <TrashIcon width={14} height={14} />
+            </button>
+            <button type="button" className="icon-btn" onClick={newNote} title="New note (Ctrl+N)" aria-label="New note" tabIndex={-1}>
               <PlusIcon width={14} height={14} />
             </button>
           </>
@@ -517,6 +634,7 @@ export function QuickCapture() {
           }}
           maxLength={120}
           disabled={saving}
+          spellCheck={settings?.spellcheck ?? true}
           placeholder={viewing ? noteTitle(viewing.content) : "Untitled — add a name (optional)"}
           aria-label="Note name"
           title="Note name — press Enter to jump to the text"
@@ -539,6 +657,9 @@ export function QuickCapture() {
         </p>
         <RichEditor
           ref={editorRef}
+          noteId={viewId}
+          draftWords={session ? undefined : { words: draft.ignoredWords, onChange: (words) => setDraft((d) => ({ ...d, ignoredWords: words })) }}
+          toolbar={toolbarRef}
           value={current.content}
           onChange={(v) => {
             updateCurrent((c) => ({ ...c, content: v }));
@@ -549,7 +670,6 @@ export function QuickCapture() {
           className="min-h-0 flex-1"
           onImageError={setError}
           onEditor={setEditor}
-          onLinkRequest={() => toolbarRef.current?.openLink()}
           onClearRequest={
             viewing
               ? undefined
@@ -592,6 +712,10 @@ export function QuickCapture() {
         />
       </div>
 
+      {session && note?.problem && (
+        <SessionProblem className="mx-4 mb-2" problem={note.problem} session={session} onKeepAsNew={() => void keepAsNew()} onClose={() => { session.close(); doSwitch(null); }} />
+      )}
+
       {error && (
         <div role="alert" className="mx-4 mb-2 flex items-start gap-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/50 dark:text-red-300">
           <AlertIcon width={14} height={14} className="mt-px shrink-0" />
@@ -604,6 +728,11 @@ export function QuickCapture() {
           <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Enter</kbd> save · <kbd className="kbd">Alt</kbd>+<kbd className="kbd">←</kbd>
           <kbd className="kbd">→</kbd> or swipe to browse · <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">L</kbd> list
         </p>
+        {session && note?.changed && !note.problem && (
+          <button type="button" className="btn-ghost shrink-0" onClick={() => session.revert()} title="Go back to the note as it was when you opened it">
+            Revert changes
+          </button>
+        )}
         <button type="button" className="btn-primary shrink-0" onClick={() => void save()} disabled={saving || !dirty}>
           {saving && <span className="anim-spin h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white" aria-hidden />}
           {saving ? "Saving…" : viewing ? "Save changes" : "Save"}
@@ -623,7 +752,7 @@ export function QuickCapture() {
                   <button type="button" className="btn-secondary" onClick={backToEditing} autoFocus>
                     Cancel
                   </button>
-                  <button type="button" className="btn-danger" onClick={() => { setDraft({ title: "", content: "", tagIds: [] }); backToEditing(); }}>
+                  <button type="button" className="btn-danger" onClick={() => { setDraft(EMPTY_DRAFT); backToEditing(); }}>
                     Clear
                   </button>
                 </div>
@@ -642,8 +771,10 @@ export function QuickCapture() {
                     type="button"
                     className="btn-secondary text-red-600! dark:text-red-400!"
                     onClick={() => {
-                      if (viewing) setEdit(null);
-                      else setDraft({ title: "", content: "", tagIds: [] });
+                      if (session) {
+                        session.close();
+                        setOpened(null);
+                      } else setDraft(EMPTY_DRAFT);
                       if (mode === "confirm-switch") doSwitch(pending);
                       else hide();
                     }}

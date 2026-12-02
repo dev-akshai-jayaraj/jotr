@@ -1,19 +1,19 @@
 /**
- * Bridges the note's stored Markdown and the formatted (WYSIWYG) editor.
- *   Markdown → HTML: uses the same parser as the on-screen renderer and exporters.
- *   HTML → Markdown: uses the same Turndown rules as rich paste.
- * Keeping one dialect means what you see in the editor is what gets saved and exported.
+ * Stored Markdown → HTML for the formatted (WYSIWYG) editor.
+ * Uses the same parser as the on-screen renderer and exporters, so what you see in
+ * the editor is what gets exported. The way back (saving) is serialize.ts.
  */
-import { parseBlocks, type Block, type Run } from "./export/model";
-import { createTurndown } from "./paste";
+import { isListBlock, nesting, parseBlocks, type Block, type ListBlock, type Run } from "./export/model";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const imageHtml = (src: string, alt: string) => `<img src="${esc(src)}" alt="${esc(alt)}">`;
 
 function runsToHtml(runs: Run[]): string {
   return runs
     .map((r) => {
-      if (r.image) return `<img src="${esc(r.image)}" alt="${esc(r.text === "image" ? "" : r.text)}">`;
-      let h = esc(r.text);
+      if (r.image) return imageHtml(r.image, r.text === "image" ? "" : r.text);
+      let h = esc(r.text).replace(/\n/g, "<br>");
       if (r.code) h = `<code>${h}</code>`;
       if (r.italic) h = `<em>${h}</em>`;
       if (r.bold) h = `<strong>${h}</strong>`;
@@ -24,27 +24,46 @@ function runsToHtml(runs: Run[]): string {
     .join("");
 }
 
-type ListBlock = Extract<Block, { type: "bullet" | "numbered" | "task" }>;
-const isList = (b: Block): b is ListBlock => b.type === "bullet" || b.type === "numbered" || b.type === "task";
+/** A table cell's content: text, with images as blocks of their own (as the editor stores them). */
+function cellToHtml(runs: Run[]): string {
+  let html = "";
+  let text: Run[] = [];
+  const flush = () => {
+    const inner = runsToHtml(text).replace(/^(?:<br>)+|(?:<br>)+$/g, "");
+    if (inner) html += `<p>${inner}</p>`;
+    text = [];
+  };
+  for (const r of runs) {
+    if (r.image) {
+      flush();
+      html += runsToHtml([r]);
+    } else text.push(r);
+  }
+  flush();
+  return html || "<p></p>";
+}
 
-/** Builds properly nested lists from flat list items carrying indent levels. */
-function listsToHtml(items: ListBlock[], level = 0): string {
+/** Builds properly nested lists from flat blocks: list items and the blocks inside them. */
+function listToHtml(entries: Block[], level = 0): string {
   let html = "";
   let i = 0;
-  while (i < items.length) {
-    const type = items[i].type;
-    const tag = type === "numbered" ? "ol" : "ul";
-    const attrs =
-      type === "task" ? ' data-type="taskList"' : type === "numbered" && items[i].type === "numbered" ? ` start="${(items[i] as { number: number }).number}"` : "";
-    html += `<${tag}${attrs}>`;
-    while (i < items.length && items[i].type === type) {
-      const item = items[i];
+  while (i < entries.length) {
+    const first = entries[i];
+    if (!isListBlock(first)) {
+      html += blockToHtml(first);
       i++;
-      // Deeper items that follow belong to this item.
-      const children: ListBlock[] = [];
-      while (i < items.length && items[i].indent > level) children.push(items[i++]);
-      const nested = children.length ? listsToHtml(children, level + 1) : "";
-      const body = `<p>${runsToHtml(item.runs)}</p>${nested}`;
+      continue;
+    }
+    const tag = first.type === "numbered" ? "ol" : "ul";
+    const attrs = first.type === "task" ? ' data-type="taskList"' : first.type === "numbered" ? ` start="${first.number}"` : "";
+    html += `<${tag}${attrs}>`;
+    while (i < entries.length && entries[i].type === first.type) {
+      const item = entries[i++] as ListBlock;
+      // Deeper entries that follow belong to this item.
+      const children: Block[] = [];
+      while (i < entries.length && nesting(entries[i]) > level) children.push(entries[i++]);
+      const text = item.runs.length || children[0]?.type !== "quote" ? `<p>${runsToHtml(item.runs)}</p>` : "";
+      const body = text + listToHtml(children, level + 1);
       html += item.type === "task" ? `<li data-type="taskItem" data-checked="${item.done}">${body}</li>` : `<li>${body}</li>`;
     }
     html += `</${tag}>`;
@@ -52,67 +71,52 @@ function listsToHtml(items: ListBlock[], level = 0): string {
   return html;
 }
 
-export function markdownToHtml(md: string): string {
-  const blocks = parseBlocks(md);
-  let html = "";
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i];
-    if (isList(b)) {
-      const items: ListBlock[] = [];
-      while (i < blocks.length && isList(blocks[i])) items.push(blocks[i++] as ListBlock);
-      i--;
-      // Normalize so the shallowest item in this run is level 0.
-      const min = Math.min(...items.map((x) => x.indent));
-      html += listsToHtml(items.map((x) => ({ ...x, indent: x.indent - min })));
-      continue;
+function blockToHtml(b: Block): string {
+  switch (b.type) {
+    case "heading":
+      return `<h${b.level}>${runsToHtml(b.runs)}</h${b.level}>`;
+    case "paragraph":
+      return `<p>${runsToHtml(b.runs)}</p>`;
+    case "quote":
+      return `<blockquote>${blocksToHtml(b.blocks)}</blockquote>`;
+    case "code":
+      return `<pre><code${b.lang ? ` class="language-${esc(b.lang)}"` : ""}>${esc(b.lines.join("\n"))}</code></pre>`;
+    case "image":
+      return imageHtml(b.src, b.alt);
+    case "hr":
+      return "<hr>";
+    case "table": {
+      const cell = (tag: "th" | "td", runs: Run[], c: number) =>
+        `<${tag}${b.align[c] !== "left" ? ` style="text-align: ${b.align[c]}"` : ""}>${cellToHtml(runs)}</${tag}>`;
+      const row = (tag: "th" | "td", cells: Run[][]) => `<tr>${cells.map((r, c) => cell(tag, r, c)).join("")}</tr>`;
+      return `<table><tbody>${row("th", b.header)}${b.rows.map((r) => row("td", r)).join("")}</tbody></table>`;
     }
-    switch (b.type) {
-      case "heading":
-        html += `<h${b.level}>${runsToHtml(b.runs)}</h${b.level}>`;
-        break;
-      case "paragraph":
-        html += `<p>${runsToHtml(b.runs)}</p>`;
-        break;
-      case "quote": {
-        let inner = `<p>${runsToHtml(b.runs)}</p>`;
-        while (blocks[i + 1]?.type === "quote") inner += `<p>${runsToHtml((blocks[++i] as { runs: Run[] }).runs)}</p>`;
-        html += `<blockquote>${inner}</blockquote>`;
-        break;
-      }
-      case "code":
-        html += `<pre><code>${esc(b.lines.join("\n"))}</code></pre>`;
-        break;
-      case "image":
-        html += `<img src="${esc(b.src)}" alt="${esc(b.alt)}">`;
-        break;
-      case "hr":
-        html += "<hr>";
-        break;
-      case "table": {
-        const cell = (tag: "th" | "td", runs: Run[], c: number) =>
-          `<${tag}${b.align[c] !== "left" ? ` style="text-align: ${b.align[c]}"` : ""}><p>${runsToHtml(runs)}</p></${tag}>`;
-        html += `<table><tbody><tr>${b.header.map((r, c) => cell("th", r, c)).join("")}</tr>${b.rows
-          .map((row) => `<tr>${row.map((r, c) => cell("td", r, c)).join("")}</tr>`)
-          .join("")}</tbody></table>`;
-        break;
-      }
-      case "blank":
-        break;
-    }
+    default:
+      return "";
   }
-  return html || "<p></p>";
 }
 
-let service: ReturnType<typeof createTurndown> | null = null;
+function blocksToHtml(blocks: Block[]): string {
+  let html = "";
+  for (let i = 0; i < blocks.length; i++) {
+    if (!isListBlock(blocks[i])) {
+      html += blockToHtml(blocks[i]);
+      continue;
+    }
+    const run: Block[] = [];
+    while (i < blocks.length && (isListBlock(blocks[i]) || nesting(blocks[i]) > 0)) run.push(blocks[i++]);
+    i--;
+    // Normalize so the shallowest item in this run is level 0.
+    const min = Math.min(...run.map((b) => (isListBlock(b) ? b.indent : Infinity)));
+    html += listToHtml(
+      run.map((b) => (isListBlock(b) ? { ...b, indent: b.indent - min } : b.type === "blank" ? b : { ...b, depth: Math.max(1, nesting(b) - min) })),
+    );
+  }
+  return html;
+}
 
-/** Editor HTML → stored Markdown. */
-export function htmlToMarkdownSync(html: string): string {
-  service ??= createTurndown([]);
-  return service
-    .turndown(html)
-    .replace(/[ \t]+$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+export function markdownToHtml(md: string): string {
+  return blocksToHtml(parseBlocks(md)) || "<p></p>";
 }
 
 /** Plain text that is probably Markdown (so pasting it should keep its structure). */

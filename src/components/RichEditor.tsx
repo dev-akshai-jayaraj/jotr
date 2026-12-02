@@ -1,15 +1,20 @@
-import { Extension, type Editor } from "@tiptap/core";
-import Image from "@tiptap/extension-image";
-import { TaskItem, TaskList } from "@tiptap/extension-list";
-import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
+import type { Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { imageFiles, openLink, resolveImageSrc, saveImage } from "../lib/images";
+import { forwardRef, useEffect, useImperativeHandle, useRef, type MouseEvent, type RefObject } from "react";
+import { useSpelling, type DraftWords } from "../hooks/useSpelling";
+import { copyImage, imageMenu } from "../lib/copyImage";
+import { commandShortcuts, type EditorUi } from "../lib/editor/commands";
+import { noteSchemaExtensions } from "../lib/editor/schema";
+import { misspellingAt, replaceWord, Spelling } from "../lib/editor/spelling";
+import { imageFiles, openLink, saveImage } from "../lib/images";
 import { htmlToMarkdown, isRichHtml } from "../lib/paste";
-import { htmlToMarkdownSync, looksLikeMarkdown, markdownToHtml } from "../lib/richtext";
+import { looksLikeMarkdown, markdownToHtml } from "../lib/richtext";
+import { docToMarkdown } from "../lib/serialize";
 import { errorMessage } from "../services/settingsService";
+import { spellService } from "../services/spellService";
+import { showMenu, showToast, type MenuItem } from "./Overlays";
 
 export interface RichEditorHandle {
   focus: (position?: "start" | "end") => void;
@@ -20,52 +25,24 @@ interface Props {
   /** Stored Markdown. */
   value: string;
   onChange: (markdown: string) => void;
+  /** The note being edited; null for one that isn't saved yet. */
+  noteId: string | null;
+  /** Ignored words of a note that isn't saved yet. */
+  draftWords?: DraftWords;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
   onImageError?: (message: string) => void;
   /** Ctrl+Backspace (clear the draft) — handled by the parent instead of deleting a word. */
   onClearRequest?: () => void;
-  /** Ctrl+K — the parent's toolbar shows its link box. */
-  onLinkRequest?: () => void;
+  /** The toolbar, whose link box and image picker have keyboard shortcuts. */
+  toolbar: RefObject<EditorUi | null>;
   /** Receives the editor instance (for the toolbar). */
   onEditor?: (editor: Editor | null) => void;
 }
 
-/** Table cells remember their column alignment (Markdown `:---:` / `---:`). */
-const alignAttr = {
-  align: {
-    default: null as string | null,
-    parseHTML: (el: HTMLElement) => el.style.textAlign || el.getAttribute("align") || null,
-    renderHTML: (attrs: { align?: string | null }) => (attrs.align ? { style: `text-align: ${attrs.align}` } : {}),
-  },
-};
-const AlignedCell = TableCell.extend({ addAttributes() { return { ...this.parent?.(), ...alignAttr }; } });
-const AlignedHeader = TableHeader.extend({ addAttributes() { return { ...this.parent?.(), ...alignAttr }; } });
-
-/** Images keep their `qnimg://` reference in the document but display through the app's image server. */
-const NoteImage = Image.extend({
-  addNodeView() {
-    return ({ node }) => {
-      const wrap = document.createElement("span");
-      wrap.className = "qn-img";
-      const img = document.createElement("img");
-      img.alt = node.attrs.alt ?? "";
-      img.draggable = false;
-      const url = resolveImageSrc(node.attrs.src ?? "");
-      const fail = () => {
-        wrap.textContent = `🖼 ${node.attrs.alt || "Image unavailable"}`;
-        wrap.className = "qn-img qn-img-missing";
-      };
-      if (url) {
-        img.src = url;
-        img.onerror = fail;
-        wrap.appendChild(img);
-      } else fail();
-      return { dom: wrap };
-    };
-  },
-}).configure({ inline: false, allowBase64: false });
+/** Spaces the user typed are part of the note. */
+const PARSE = { preserveWhitespace: true } as const;
 
 async function insertImageFiles(editor: Editor, files: File[], onError?: (m: string) => void) {
   for (const file of files) {
@@ -79,66 +56,53 @@ async function insertImageFiles(editor: Editor, files: File[], onError?: (m: str
   }
 }
 
+const selectedImage = (editor: Editor): string | null => {
+  const { selection } = editor.state;
+  return selection instanceof NodeSelection && selection.node.type.name === "image" ? String(selection.node.attrs.src ?? "") : null;
+};
+
 /** Formatted (WYSIWYG) note editor that reads and writes Markdown. */
 export const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEditor(
-  { value, onChange, placeholder = "What's on your mind?", disabled, className = "", onImageError, onClearRequest, onLinkRequest, onEditor },
+  { value, onChange, noteId, draftWords, placeholder = "What's on your mind?", disabled, className = "", onImageError, onClearRequest, toolbar, onEditor },
   ref,
 ) {
   const lastEmitted = useRef(value);
   const plainPaste = useRef(false);
+  const browserSpelling = useRef(false);
   const editorRef = useRef<Editor | null>(null);
   // Latest callbacks for handlers created once at editor construction.
-  const cb = useRef({ onChange, onImageError, onClearRequest, onLinkRequest });
-  cb.current = { onChange, onImageError, onClearRequest, onLinkRequest };
+  const cb = useRef({ onChange, onImageError, onClearRequest, toolbar });
+  cb.current = { onChange, onImageError, onClearRequest, toolbar };
 
   const shortcuts = useRef(
-    Extension.create({
-      name: "qnShortcuts",
-      addKeyboardShortcuts() {
-        return {
-          "Mod-Shift-x": () => this.editor.commands.toggleStrike(),
-          "Mod-Shift-.": () => this.editor.commands.toggleBlockquote(),
-          "Mod-Shift-h": () => {
-            const e = this.editor;
-            if (e.isActive("heading", { level: 1 })) return e.commands.setHeading({ level: 2 });
-            if (e.isActive("heading", { level: 2 })) return e.commands.setHeading({ level: 3 });
-            if (e.isActive("heading", { level: 3 })) return e.commands.setParagraph();
-            return e.commands.setHeading({ level: 1 });
-          },
-          "Mod-k": () => {
-            cb.current.onLinkRequest?.();
-            return !!cb.current.onLinkRequest;
-          },
-          "Mod-Backspace": () => {
-            if (!cb.current.onClearRequest) return false;
-            cb.current.onClearRequest();
-            return true;
-          },
-        };
-      },
-    }),
+    commandShortcuts(
+      () => ({
+        openLink: () => cb.current.toolbar.current?.openLink(),
+        pickImage: () => cb.current.toolbar.current?.pickImage(),
+      }),
+      () => ({
+        "Mod-Backspace": () => {
+          if (!cb.current.onClearRequest) return false;
+          cb.current.onClearRequest();
+          return true;
+        },
+      }),
+    ),
   ).current;
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
-        underline: false, // Markdown has no underline
-        link: { openOnClick: false, autolink: true, linkOnPaste: true, HTMLAttributes: { rel: null, target: null } },
-      }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      TableKit.configure({ table: { resizable: false }, tableCell: false, tableHeader: false }),
-      AlignedCell,
-      AlignedHeader,
-      NoteImage,
-      Placeholder.configure({ placeholder }),
-      shortcuts,
-    ],
+    extensions: [...noteSchemaExtensions(), Placeholder.configure({ placeholder }), Spelling.configure({ check: spellService.check }), shortcuts],
     content: markdownToHtml(value),
+    parseOptions: PARSE,
     editable: !disabled,
     editorProps: {
-      attributes: { class: "qn-editor", spellcheck: "true", "aria-label": "Note content", role: "textbox", "aria-multiline": "true" },
+      attributes: () => ({
+        class: "qn-editor",
+        spellcheck: String(browserSpelling.current),
+        "aria-label": "Note content",
+        role: "textbox",
+        "aria-multiline": "true",
+      }),
       handleKeyDown: (_view, event) => {
         if (event.ctrlKey && event.shiftKey && event.code === "KeyV") plainPaste.current = true;
         return false;
@@ -151,6 +115,16 @@ export const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEdito
           return true;
         }
         return false;
+      },
+      handleDOMEvents: {
+        // Ctrl+C on an image copies the picture. Other apps can't open the note's own reference to it.
+        copy: (_view, event) => {
+          const src = editorRef.current && selectedImage(editorRef.current);
+          if (!src) return false;
+          event.preventDefault();
+          void copyImage(src);
+          return true;
+        },
       },
       handlePaste: (view, event) => {
         const plain = plainPaste.current;
@@ -189,13 +163,16 @@ export const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEdito
       },
     },
     onUpdate: ({ editor }) => {
-      const md = htmlToMarkdownSync(editor.getHTML());
+      const md = docToMarkdown(editor.state.doc);
       lastEmitted.current = md;
       cb.current.onChange(md);
     },
   });
 
   editorRef.current = editor;
+
+  const spelling = useSpelling(editor, noteId, draftWords);
+  browserSpelling.current = spelling.useBrowser;
 
   useEffect(() => {
     onEditor?.(editor);
@@ -211,8 +188,8 @@ export const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEdito
     if (syncedEditor.current === editor && value === lastEmitted.current) return; // our own edit echoing back
     syncedEditor.current = editor;
     lastEmitted.current = value;
-    if (htmlToMarkdownSync(editor.getHTML()) !== value.trim()) {
-      editor.commands.setContent(markdownToHtml(value), { emitUpdate: false });
+    if (docToMarkdown(editor.state.doc) !== value.trim()) {
+      editor.commands.setContent(markdownToHtml(value), { emitUpdate: false, parseOptions: PARSE });
     }
   }, [value, editor]);
 
@@ -226,5 +203,59 @@ export const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEdito
     editor,
   }), [editor]);
 
-  return <EditorContent editor={editor} className={`qn-editor-wrap min-h-0 overflow-y-auto ${className}`} />;
+  /** Spelling suggestions, image options, cut and copy. */
+  const onContextMenu = (e: MouseEvent) => {
+    if (!editor || browserSpelling.current) return;
+    e.preventDefault();
+    const { view, state } = editor;
+    const byKeyboard = e.button !== 2; // the Menu key or Shift+F10: use the cursor
+    const caret = byKeyboard ? view.coordsAtPos(state.selection.head) : null;
+    const point = caret ? { x: caret.left, y: caret.bottom } : { x: e.clientX, y: e.clientY };
+
+    let image = byKeyboard ? selectedImage(editor) : null;
+    const wrap = (e.target as HTMLElement).closest(".qn-img");
+    if (!byKeyboard && wrap) image = String(state.doc.nodeAt(view.posAtDOM(wrap, 0))?.attrs.src ?? "") || null;
+
+    const pos = byKeyboard ? state.selection.head : view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos;
+    const wrong = image || pos === undefined || !editor.isEditable ? null : misspellingAt(editor, pos);
+    const attempt = (action: Promise<void>) => void action.catch((err) => showToast(errorMessage(err), { error: true }));
+
+    const edit: MenuItem[] = [];
+    if (!state.selection.empty && !image) {
+      const run = (name: "cut" | "copy") => () => {
+        view.focus();
+        document.execCommand(name);
+      };
+      if (editor.isEditable) edit.push({ label: "Cut", run: run("cut") });
+      edit.push({ label: "Copy", run: run("copy") });
+    }
+
+    const groups = (suggestions: MenuItem[]): MenuItem[][] => {
+      if (image) return [imageMenu(image)];
+      if (!wrong) return [edit];
+      if (wrong.ignored) return [[{ label: `Stop ignoring “${wrong.word}”`, run: () => attempt(spelling.stopIgnoring(wrong.word)) }], edit];
+      return [
+        suggestions,
+        [
+          { label: "Ignore in this note", run: () => attempt(spelling.ignore(wrong.word, false)) },
+          { label: "Ignore in all notes", run: () => attempt(spelling.ignore(wrong.word, true)) },
+        ],
+        edit,
+      ];
+    };
+
+    const needsSuggestions = wrong && !wrong.ignored;
+    const first = groups(needsSuggestions ? [{ label: "Looking for suggestions…", run: () => {}, disabled: true }] : []);
+    if (!first.some((g) => g.length)) return;
+    const setGroups = showMenu({ ...point, groups: first, onClose: () => view.focus() });
+    if (needsSuggestions) {
+      const none = [{ label: "No suggestions", run: () => {}, disabled: true }];
+      spellService.suggest(wrong.word).then(
+        (words) => setGroups(groups(words.length ? words.map((w) => ({ label: w, strong: true, run: () => void replaceWord(editor, wrong, w) })) : none)),
+        () => setGroups(groups(none)),
+      );
+    }
+  };
+
+  return <EditorContent editor={editor} onContextMenu={onContextMenu} className={`qn-editor-wrap min-h-0 overflow-y-auto ${className}`} />;
 });

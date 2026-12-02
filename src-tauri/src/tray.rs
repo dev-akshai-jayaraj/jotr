@@ -3,14 +3,15 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::AppHandle;
 
 use crate::shortcuts::{display, ShortcutStatus};
-use crate::windows;
+use crate::{exit, windows};
 
 pub const TRAY_ID: &str = "main";
 
 pub fn tooltip(status: &ShortcutStatus) -> String {
+    let name = if crate::state::is_development() { "Jotr (development)" } else { "Jotr" };
     match &status.active {
-        Some(s) => format!("Jotr - {} to capture", display(s)),
-        None => "Jotr - no shortcut active (see Settings)".to_string(),
+        Some(s) => format!("{name} - {} to capture", display(s)),
+        None => format!("{name} - no shortcut active (see Settings)"),
     }
 }
 
@@ -40,7 +41,7 @@ pub fn create(app: &AppHandle, status: &ShortcutStatus) -> tauri::Result<()> {
             "settings" => windows::show_dashboard(app, Some("settings")),
             "exit" => {
                 log::info!("Exit requested from tray");
-                app.exit(0);
+                exit::request(app);
             }
             _ => {}
         })

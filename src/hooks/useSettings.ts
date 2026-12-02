@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { errorMessage, settingsService } from "../services/settingsService";
 import { applyPalette, cachedPaletteId } from "../lib/palettes";
 import type { Settings, Theme } from "../types";
+import { useRefreshOnShow } from "./useRefreshOnShow";
 import { useTauriEvent } from "./useTauriEvent";
 
 const THEME_CACHE_KEY = "qn-theme";
@@ -47,6 +48,7 @@ export function useSettings() {
     void reload();
   }, [reload]);
   useTauriEvent<Settings>("settings-changed", setSettings);
+  useRefreshOnShow(() => void reload());
 
   const theme = settings?.theme;
   useEffect(() => {

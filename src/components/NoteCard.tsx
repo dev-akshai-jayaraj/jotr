@@ -78,8 +78,8 @@ export function NoteCard({ note, onEdit, onTogglePin, onDelete, onTagClick, onTo
           <button
             type="button"
             onClick={onDelete}
-            aria-label="Delete note"
-            title="Delete"
+            aria-label="Move note to Trash"
+            title="Move to Trash"
             className="icon-btn opacity-60 group-hover:opacity-100 hover:text-red-600"
           >
             <TrashIcon />

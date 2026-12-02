@@ -2,6 +2,7 @@ mod autostart;
 mod commands;
 mod database;
 mod error;
+mod exit;
 mod services;
 mod shortcuts;
 mod state;
@@ -57,10 +58,15 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::notes::list_notes,
+            commands::notes::get_note,
             commands::notes::create_note,
             commands::notes::update_note,
             commands::notes::set_note_pinned,
-            commands::notes::delete_note,
+            commands::notes::list_trash,
+            commands::notes::trash_note,
+            commands::notes::restore_note,
+            commands::notes::delete_note_forever,
+            commands::notes::empty_trash,
             commands::tags::list_tags,
             commands::tags::create_tag,
             commands::tags::update_tag,
@@ -75,6 +81,14 @@ pub fn run() {
             commands::settings::restore_backup,
             commands::settings::set_onboarded,
             commands::settings::set_palette,
+            commands::settings::set_switch,
+            commands::settings::set_spell_language,
+            commands::spell::spell_status,
+            commands::spell::spell_check,
+            commands::spell::spell_suggest,
+            commands::spell::list_ignored_words,
+            commands::spell::add_ignored_word,
+            commands::spell::remove_ignored_word,
             commands::export::save_export,
             commands::export::open_export,
             commands::export::save_markdown,
@@ -84,6 +98,7 @@ pub fn run() {
             commands::window::hide_capture,
             commands::window::open_capture,
             commands::window::open_dashboard,
+            commands::window::exit_ready,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Jotr");
@@ -150,6 +165,14 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         shortcut: Mutex::new(status.clone()),
         exports: Mutex::new(Vec::new()),
     });
+    if state::is_development() {
+        for label in [windows::CAPTURE, windows::DASHBOARD] {
+            if let Some(w) = handle.get_webview_window(label) {
+                let _ = w.set_title("Jotr (development)");
+            }
+        }
+    }
+    app.manage(exit::ExitState::default());
     tray::create(&handle, &status)?;
 
     if let Some(message) = notice {

@@ -21,7 +21,7 @@ import {
 } from "docx";
 import { isSafeLink } from "../images";
 import { fit, type ImageMap } from "./images";
-import type { Align, Block, ExportNote, Run } from "./model";
+import { MAX_INDENT, nesting, type Align, type Block, type ExportNote, type Run } from "./model";
 
 const PLUM = "3D263C";
 const MUTED = "74545F";
@@ -34,13 +34,15 @@ const MAX_IMG_W = 600; // px; fits the page width at 2 cm margins
 let images: ImageMap = new Map();
 
 function runs(list: Run[], extra: { color?: string; strike?: boolean; italics?: boolean } = {}): ParagraphChild[] {
-  return list.map((r) => {
+  return list.flatMap((r): ParagraphChild[] => {
     if (r.image) {
-      return new TextRun({ text: `[image${r.text && r.text !== "image" ? `: ${r.text}` : ""}]`, italics: true, color: MUTED });
+      return [new TextRun({ text: `[image${r.text && r.text !== "image" ? `: ${r.text}` : ""}]`, italics: true, color: MUTED })];
     }
     const link = r.link && isSafeLink(r.link) ? r.link : undefined;
-    const run = new TextRun({
-      text: r.text,
+    // One text run per line; the later ones start with a line break.
+    const lines = r.text.split("\n").map((text, i) => new TextRun({
+      text,
+      break: i ? 1 : undefined,
       bold: r.bold,
       italics: r.italic || extra.italics,
       strike: r.strike || extra.strike,
@@ -49,8 +51,8 @@ function runs(list: Run[], extra: { color?: string; strike?: boolean; italics?: 
       font: r.code ? MONO : undefined,
       size: r.code ? 19 : undefined,
       shading: r.code ? { type: ShadingType.CLEAR, color: "auto", fill: CODE_BG } : undefined,
-    });
-    return link ? new ExternalHyperlink({ link, children: [run] }) : run;
+    }));
+    return link ? [new ExternalHyperlink({ link, children: lines })] : lines;
   });
 }
 
@@ -62,7 +64,7 @@ const ALIGN: Record<Align, (typeof AlignmentType)[keyof typeof AlignmentType]> =
 
 const cellBorder = { style: BorderStyle.SINGLE, size: 4, color: RULE };
 
-function table(b: Extract<Block, { type: "table" }>): Table {
+function table(b: Extract<Block, { type: "table" }>, left: number): Table {
   const row = (cells: Run[][], header: boolean) =>
     new TableRow({
       tableHeader: header,
@@ -83,6 +85,7 @@ function table(b: Extract<Block, { type: "table" }>): Table {
     });
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
+    indent: left ? { size: left, type: WidthType.DXA } : undefined,
     borders: {
       top: cellBorder,
       bottom: cellBorder,
@@ -97,48 +100,56 @@ function table(b: Extract<Block, { type: "table" }>): Table {
 
 const indent = (level: number, hanging = 360) => ({ left: 720 + level * 360, hanging });
 
-function block(b: Block): (Paragraph | Table)[] {
+const LEVEL = 360;
+const quoteBorder = { left: { style: BorderStyle.SINGLE, size: 18, color: RULE, space: 10 } };
+
+/** `outer`: left offset from enclosing quotes; `quoted`: draw the quote bar and use its text style. */
+function block(b: Block, outer = 0, quoted = false): (Paragraph | Table)[] {
+  const text = quoted ? { color: MUTED, italics: true } : {};
+  // A block inside a list item lines up with the item's text.
+  const left = outer + (nesting(b) ? LEVEL + nesting(b) * LEVEL : 0);
+  const place = { indent: left ? { left } : undefined, border: quoted ? quoteBorder : undefined };
+  // List items inside a quote are shifted along with it.
+  const listPlace = (level: number) => (outer ? { indent: { left: outer + 720 + level * LEVEL, hanging: 360 }, border: quoteBorder } : {});
+
   switch (b.type) {
     case "heading":
       return [
         new Paragraph({
+          ...place,
           heading: b.level === 1 ? HeadingLevel.HEADING_2 : b.level === 2 ? HeadingLevel.HEADING_3 : HeadingLevel.HEADING_4,
-          children: runs(b.runs),
+          children: runs(b.runs, text),
         }),
       ];
     case "paragraph":
-      return [new Paragraph({ children: runs(b.runs) })];
+      return [new Paragraph({ ...place, children: runs(b.runs, text) })];
     case "bullet":
-      return [new Paragraph({ numbering: { reference: "bullets", level: b.indent }, children: runs(b.runs) })];
+      return [new Paragraph({ ...listPlace(b.indent), numbering: { reference: "bullets", level: b.indent }, children: runs(b.runs, text) })];
     case "numbered":
       // `instance` restarts numbering for each separate list in the note.
       return [
-        new Paragraph({ numbering: { reference: "numbers", level: b.indent, instance: b.listId }, children: runs(b.runs) }),
+        new Paragraph({ ...listPlace(b.indent), numbering: { reference: "numbers", level: b.indent, instance: b.listId }, children: runs(b.runs, text) }),
       ];
     case "task":
       return [
         new Paragraph({
           indent: indent(b.indent),
+          ...listPlace(b.indent),
           children: [
             new TextRun({ text: b.done ? "☒" : "☐", font: "Segoe UI Symbol", color: b.done ? ACCENT : MUTED }),
             new TextRun({ text: "\t" }),
-            ...runs(b.runs, b.done ? { color: MUTED, strike: true } : {}),
+            ...runs(b.runs, b.done ? { ...text, color: MUTED, strike: true } : text),
           ],
-          tabStops: [{ type: "left", position: 720 + b.indent * 360 }],
+          tabStops: [{ type: "left", position: outer + 720 + b.indent * 360 }],
         }),
       ];
     case "quote":
-      return [
-        new Paragraph({
-          indent: { left: 360 },
-          border: { left: { style: BorderStyle.SINGLE, size: 18, color: RULE, space: 10 } },
-          children: runs(b.runs, { color: MUTED, italics: true }),
-        }),
-      ];
+      return b.blocks.flatMap((q) => block(q, left + LEVEL, true));
     case "code":
       return b.lines.map(
         (line, i) =>
           new Paragraph({
+            ...place,
             shading: { type: ShadingType.CLEAR, color: "auto", fill: CODE_BG },
             spacing: { before: i === 0 ? 80 : 0, after: i === b.lines.length - 1 ? 160 : 0, line: 260 },
             children: [new TextRun({ text: line || " ", font: MONO, size: 19 })],
@@ -147,11 +158,12 @@ function block(b: Block): (Paragraph | Table)[] {
     case "image": {
       const img = images.get(b.src);
       if (!img) {
-        return [new Paragraph({ children: [new TextRun({ text: `[Image${b.alt ? `: ${b.alt}` : ""} — not available]`, italics: true, color: MUTED })] })];
+        return [new Paragraph({ ...place, children: [new TextRun({ text: `[Image${b.alt ? `: ${b.alt}` : ""} — not available]`, italics: true, color: MUTED })] })];
       }
       const size = fit(img.width, img.height, MAX_IMG_W, 800);
       return [
         new Paragraph({
+          ...place,
           spacing: { before: 80, after: 160 },
           children: [new ImageRun({ type: img.type, data: img.bytes, transformation: size, altText: { name: b.alt || "image", description: b.alt || "image", title: b.alt || "image" } })],
         }),
@@ -159,9 +171,9 @@ function block(b: Block): (Paragraph | Table)[] {
     }
     case "table":
       // A spacer paragraph keeps consecutive tables from merging.
-      return [table(b), new Paragraph({ spacing: { after: 120 }, children: [] })];
+      return [table(b, left), new Paragraph({ spacing: { after: 120 }, children: [] })];
     case "hr":
-      return [new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: RULE, space: 4 } }, spacing: { after: 160 }, children: [] })];
+      return [new Paragraph({ ...place, border: { ...place.border, bottom: { style: BorderStyle.SINGLE, size: 6, color: RULE, space: 4 } }, spacing: { after: 160 }, children: [] })];
     case "blank":
       // Small fixed gap (an empty full-size paragraph would double the spacing around headings and lists).
       return [new Paragraph({ spacing: { before: 0, after: 0, line: 160 }, children: [new TextRun({ text: "", size: 8 })] })];
@@ -194,27 +206,27 @@ function noteParagraphs(n: ExportNote, multi: boolean, first: boolean): (Paragra
   }
   // Rule under the header.
   out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: RULE, space: 4 } }, spacing: { after: 200 }, children: [] }));
-  out.push(...n.blocks.flatMap(block));
+  out.push(...n.blocks.flatMap((b) => block(b)));
   return out;
 }
 
-const bulletLevels = ["•", "◦", "▪", "•", "◦"].map((text, level) => ({
+const levels = Array.from({ length: MAX_INDENT + 1 }, (_, i) => i);
+
+const bulletLevels = levels.map((level) => ({
   level,
   format: LevelFormat.BULLET,
-  text,
+  text: ["•", "◦", "▪"][level % 3],
   alignment: AlignmentType.LEFT,
   style: { paragraph: { indent: indent(level) } },
 }));
 
-const numberLevels = [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN, LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER].map(
-  (format, level) => ({
-    level,
-    format,
-    text: `%${level + 1}.`,
-    alignment: AlignmentType.LEFT,
-    style: { paragraph: { indent: indent(level) } },
-  }),
-);
+const numberLevels = levels.map((level) => ({
+  level,
+  format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][level % 3],
+  text: `%${level + 1}.`,
+  alignment: AlignmentType.LEFT,
+  style: { paragraph: { indent: indent(level) } },
+}));
 
 export async function buildDocx(notes: ExportNote[], loaded: ImageMap = new Map()): Promise<Uint8Array> {
   images = loaded;

@@ -1,13 +1,11 @@
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+import { FORMAT, TABLE, hint, type EditorCommand, type EditorUi } from "../lib/editor/commands";
 import { imageFiles, saveImage } from "../lib/images";
 import { errorMessage } from "../services/settingsService";
 
-export interface RichToolbarHandle {
-  /** Opens the link box (Ctrl+K). */
-  openLink: () => void;
-}
+export type RichToolbarHandle = EditorUi;
 
 interface Props {
   editor: Editor | null;
@@ -64,6 +62,7 @@ export const RichToolbar = forwardRef<RichToolbarHandle, Props>(function RichToo
             ordered: e.isActive("orderedList"),
             task: e.isActive("taskList"),
             quote: e.isActive("blockquote"),
+            codeBlock: e.isActive("codeBlock"),
             link: e.isActive("link"),
             table: e.isActive("table"),
             editable: e.isEditable,
@@ -76,7 +75,8 @@ export const RichToolbar = forwardRef<RichToolbarHandle, Props>(function RichToo
     setHref((editor.getAttributes("link").href as string | undefined) ?? "https://");
     setLinkOpen(true);
   };
-  useImperativeHandle(ref, () => ({ openLink: openLinkBox }));
+  const ui: EditorUi = { openLink: openLinkBox, pickImage: () => fileInput.current?.click() };
+  useImperativeHandle(ref, () => ui);
 
   const applyLink = () => {
     if (!editor) return;
@@ -92,55 +92,59 @@ export const RichToolbar = forwardRef<RichToolbarHandle, Props>(function RichToo
     setLinkOpen(false);
   };
 
-  const b = (label: ReactNode, title: string, active: boolean | undefined, run: () => void, extra = "") => (
+  const b = (label: ReactNode, command: EditorCommand, active?: boolean, extra = "", disabled = false) => (
     <button
       type="button"
-      title={title}
-      aria-label={title}
+      title={hint(command)}
+      aria-label={hint(command)}
       aria-pressed={active}
-      disabled={!state?.editable}
+      disabled={!state?.editable || disabled}
       tabIndex={-1}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={run}
+      onClick={() => {
+        if (!editor) return;
+        editor.commands.focus();
+        command.run(editor, ui);
+      }}
       className={`${btn} ${active ? on : ""} ${extra}`}
     >
       {label}
     </button>
   );
+  // Markdown table cells can't hold these.
+  const inCell = Boolean(state?.table);
   const c = () => editor!.chain().focus();
   const sep = <span className="mx-0.5 h-4 w-px bg-ink-200 dark:bg-ink-700" aria-hidden />;
 
   return (
     <div className={`relative flex flex-wrap items-center gap-0.5 ${className}`} role="toolbar" aria-label="Formatting">
-      {b("B", "Bold (Ctrl+B)", state?.bold, () => c().toggleBold().run(), "font-bold")}
-      {b("I", "Italic (Ctrl+I)", state?.italic, () => c().toggleItalic().run(), "italic font-serif")}
-      {b("S", "Strikethrough (Ctrl+Shift+X)", state?.strike, () => c().toggleStrike().run(), "line-through")}
-      {b("</>", "Inline code (Ctrl+E)", state?.code, () => c().toggleCode().run(), "font-mono text-[10px]")}
+      {b("B", FORMAT.bold, state?.bold, "font-bold")}
+      {b("I", FORMAT.italic, state?.italic, "italic font-serif")}
+      {b("S", FORMAT.strike, state?.strike, "line-through")}
+      {b("</>", FORMAT.code, state?.code, "font-mono text-[10px]")}
+      {b("T×", FORMAT.clear, undefined, "text-[11px]")}
       {sep}
-      {b("H", "Heading (Ctrl+Shift+H)", state?.heading, () => {
-        const e = editor!;
-        if (e.isActive("heading", { level: 1 })) c().setHeading({ level: 2 }).run();
-        else if (e.isActive("heading", { level: 2 })) c().setHeading({ level: 3 }).run();
-        else if (e.isActive("heading", { level: 3 })) c().setParagraph().run();
-        else c().setHeading({ level: 1 }).run();
-      }, "font-bold")}
-      {b("•", "Bulleted list (Ctrl+Shift+8)", state?.bullet, () => c().toggleBulletList().run(), "text-base leading-none")}
-      {b("1.", "Numbered list (Ctrl+Shift+7)", state?.ordered, () => c().toggleOrderedList().run(), "text-[11px]")}
-      {b("☐", "Checklist (Ctrl+Shift+9)", state?.task, () => c().toggleTaskList().run())}
-      {b("❝", "Quote (Ctrl+Shift+.)", state?.quote, () => c().toggleBlockquote().run())}
+      {b("H", FORMAT.heading, state?.heading, "font-bold", inCell)}
+      {b("•", FORMAT.bullet, state?.bullet, "text-base leading-none", inCell)}
+      {b("1.", FORMAT.ordered, state?.ordered, "text-[11px]", inCell)}
+      {b("☐", FORMAT.task, state?.task, "", inCell)}
+      {b("❝", FORMAT.quote, state?.quote, "", inCell)}
+      {b("{ }", FORMAT.codeBlock, state?.codeBlock, "font-mono text-[10px]", inCell)}
       {sep}
-      {b(LinkGlyph, "Link (Ctrl+K)", state?.link || linkOpen, openLinkBox)}
-      {b(TableGlyph, "Insert table", state?.table, () => c().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run())}
-      {b(ImageGlyph, "Image (or paste / drag one in)", false, () => fileInput.current?.click())}
+      {b(LinkGlyph, FORMAT.link, state?.link || linkOpen)}
+      {b(TableGlyph, FORMAT.table, state?.table, "", inCell)}
+      {b(ImageGlyph, FORMAT.image)}
 
       {state?.table && (
         <span className="anim-fade-in ml-1 flex items-center gap-0.5 rounded-md bg-ink-200/50 px-1 dark:bg-ink-800">
-          <span className="px-1 text-[10px] font-medium text-ink-500">Table</span>
-          {b("+row", "Add row below", false, () => c().addRowAfter().run(), "text-[10px]")}
-          {b("+col", "Add column right", false, () => c().addColumnAfter().run(), "text-[10px]")}
-          {b("−row", "Delete row", false, () => c().deleteRow().run(), "text-[10px]")}
-          {b("−col", "Delete column", false, () => c().deleteColumn().run(), "text-[10px]")}
-          {b("✕", "Delete table", false, () => c().deleteTable().run(), "text-[10px] hover:text-red-600!")}
+          <span className="px-1 text-[10px] font-medium text-ink-500" title={`${hint(TABLE.rowAbove)} · ${hint(TABLE.columnLeft)}`}>
+            Table
+          </span>
+          {b("+row", TABLE.rowBelow, undefined, "text-[10px]")}
+          {b("+col", TABLE.columnRight, undefined, "text-[10px]")}
+          {b("−row", TABLE.deleteRow, undefined, "text-[10px]")}
+          {b("−col", TABLE.deleteColumn, undefined, "text-[10px]")}
+          {b("✕", TABLE.deleteTable, undefined, "text-[10px] hover:text-red-600!")}
         </span>
       )}
 

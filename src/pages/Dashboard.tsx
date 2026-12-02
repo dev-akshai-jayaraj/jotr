@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { RichEditor } from "../components/RichEditor";
 import { RichToolbar, type RichToolbarHandle } from "../components/RichToolbar";
-import { noteTitle, toggleTaskAt } from "../lib/markdown";
-import { AlertIcon, NotesIcon, PinIcon, PlusIcon, SettingsIcon, TagIcon } from "../components/Icons";
+import { noteName, noteTitle, toggleTaskAt } from "../lib/markdown";
+import { toEditable } from "../lib/noteSession";
+import { AlertIcon, NotesIcon, PinIcon, PlusIcon, SettingsIcon, TagIcon, TrashIcon } from "../components/Icons";
+import { showToast } from "../components/Overlays";
+import { SessionProblem } from "../components/SessionProblem";
 import { AppTour } from "../components/AppTour";
 import { JotrMark } from "../components/JotrMark";
 import { ExportMenu } from "../components/ExportMenu";
@@ -11,6 +14,8 @@ import { ConfirmDialog, Modal } from "../components/Modal";
 import { NoteCard } from "../components/NoteCard";
 import { SearchBar } from "../components/SearchBar";
 import { TagSelector } from "../components/TagSelector";
+import { useNoteSession } from "../hooks/useNoteSession";
+import { useRefreshOnShow } from "../hooks/useRefreshOnShow";
 import { useSettings } from "../hooks/useSettings";
 import { useTags } from "../hooks/useTags";
 import { useTauriEvent } from "../hooks/useTauriEvent";
@@ -20,20 +25,39 @@ import { errorMessage, settingsService, windowService } from "../services/settin
 import type { DashboardView, Note, SortOrder } from "../types";
 import { SettingsPage } from "./Settings";
 import { TagManager } from "./TagManager";
+import { TrashPage } from "./Trash";
 
 const NAV: { id: DashboardView; label: string; icon: typeof NotesIcon }[] = [
   { id: "notes", label: "Notes", icon: NotesIcon },
   { id: "tags", label: "Tags", icon: TagIcon },
+  { id: "trash", label: "Trash", icon: TrashIcon },
   { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
 export function Dashboard() {
   const [view, setView] = useState<DashboardView>("notes");
+  /** Changes on every tab click, so even the current tab loads its data again. */
+  const [visit, setVisit] = useState(0);
+  const open = (v: DashboardView) => {
+    setView(v);
+    setVisit((n) => n + 1);
+  };
   const { settings, setSettings } = useSettings();
 
   useTauriEvent<DashboardView>("dashboard:navigate", (v) => {
-    if (v === "notes" || v === "tags" || v === "settings") setView(v);
+    if (NAV.some((n) => n.id === v)) open(v);
   });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        void windowService.openCapture();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // First-run tour. Hidden locally right away so a failed save can't trap the user in it.
   const [tourHidden, setTourHidden] = useState(false);
@@ -42,7 +66,7 @@ export function Dashboard() {
   }, [settings?.onboarded]); // eslint-disable-line react-hooks/exhaustive-deps
   const finishTour = async (tryIt: boolean, autostart: boolean | null) => {
     setTourHidden(true);
-    setView("notes");
+    open("notes");
     if (autostart !== null && settings && autostart !== settings.autostart) {
       try {
         setSettings(await settingsService.setAutostart(autostart));
@@ -65,7 +89,15 @@ export function Dashboard() {
           <JotrMark size={28} className="shrink-0 drop-shadow-sm" />
           <span className="text-[15px] font-semibold tracking-tight">Jotr</span>
         </div>
-        <button type="button" className="btn-primary mb-5 w-full justify-center py-2" onClick={() => void windowService.openCapture()}>
+        {settings?.development && (
+          <p
+            className="-mt-4 mb-5 rounded-md bg-amber-400 px-2 py-1 text-[11px] leading-snug font-semibold text-ink-950"
+            title={settings.dataDir}
+          >
+            Development build. Its notes are kept apart from the installed Jotr.
+          </p>
+        )}
+        <button type="button" className="btn-primary mb-5 w-full justify-center py-2" title="New note (Ctrl+N)" onClick={() => void windowService.openCapture()}>
           <PlusIcon width={14} height={14} /> New note
         </button>
         <ul className="relative">
@@ -81,7 +113,7 @@ export function Dashboard() {
             <li key={id} className="mb-0.5">
               <button
                 type="button"
-                onClick={() => setView(id)}
+                onClick={() => open(id)}
                 aria-current={view === id ? "page" : undefined}
                 className={`focus-ring relative flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm transition-colors duration-200 ${
                   view === id ? "font-medium text-ivory" : "text-ivory/60 hover:bg-white/5 hover:text-ivory"
@@ -96,7 +128,7 @@ export function Dashboard() {
           Capture anywhere with <br />
           <kbd className="kbd">{displayShortcut(settings?.activeShortcut)}</kbd>
           {settings?.shortcutError && (
-            <button type="button" className="link mt-1 flex items-center gap-1 text-accent-300!" onClick={() => setView("settings")}>
+            <button type="button" className="link mt-1 flex items-center gap-1 text-accent-300!" onClick={() => open("settings")}>
               <AlertIcon width={12} height={12} /> Shortcut issue
             </button>
           )}
@@ -104,9 +136,10 @@ export function Dashboard() {
       </nav>
 
       <main className="min-w-0 flex-1 overflow-y-auto">
-        <div key={view} className="anim-view-in">
+        <div key={`${view}-${visit}`} className="anim-view-in">
           {view === "notes" && <NotesView />}
           {view === "tags" && <TagManager />}
+          {view === "trash" && <TrashPage />}
           {view === "settings" && <SettingsPage />}
         </div>
       </main>
@@ -145,12 +178,15 @@ function NotesView() {
     });
   }, [tags]);
 
+  const lastLoad = useRef(0);
   const load = useCallback(async () => {
+    const id = ++lastLoad.current;
     try {
       const [filtered, all] = await Promise.all([
         noteService.list({ query: debounced, tagIds: filterTags, matchAll, sort }),
         debounced || filterTags.length ? noteService.list({ query: "", tagIds: [], matchAll: false, sort }) : null,
       ]);
+      if (id !== lastLoad.current) return; // a newer request replaces this one
       setNotes(filtered);
       setTotal(all ? all.length : filtered.length);
       setError(null);
@@ -165,6 +201,7 @@ function NotesView() {
     void load();
   }, [load]);
   useTauriEvent("notes-changed", () => void load());
+  useRefreshOnShow(() => void load());
 
   const pinned = useMemo(() => notes.filter((n) => n.isPinned), [notes]);
   const others = useMemo(() => notes.filter((n) => !n.isPinned), [notes]);
@@ -180,14 +217,18 @@ function NotesView() {
 
   const confirmDelete = async () => {
     if (!deleting) return;
-    const id = deleting.id;
+    const { id } = deleting;
+    const name = noteName(deleting).slice(0, 40);
     setBusy(true);
     setDeleting(null);
     // Play the exit animation, then delete. Restore the card if deletion fails.
     setRemoving((s) => new Set(s).add(id));
     await new Promise((r) => setTimeout(r, 190));
     try {
-      await noteService.remove(id);
+      await noteService.trash(id);
+      showToast(`Moved “${name}” to Trash`, {
+        action: { label: "Undo", run: () => void noteService.restore(id).catch((e) => setError(errorMessage(e))) },
+      });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -217,7 +258,7 @@ function NotesView() {
           onTagClick={(id) => !filterTags.includes(id) && toggleFilterTag(id)}
           onToggleTask={(line) =>
             void noteService
-              .update(n.id, n.title, toggleTaskAt(n.content, line), n.tags.map((t) => t.id))
+              .update(n.id, { ...toEditable(n), content: toggleTaskAt(n.content, line) }, n.updatedAt)
               .catch((e) => setError(errorMessage(e)))
           }
         />
@@ -227,7 +268,7 @@ function NotesView() {
 
   return (
     <div className="mx-auto max-w-6xl px-8 pb-8">
-      <div className="sticky top-0 z-10 -mx-8 mb-5 border-b border-ink-200/70 bg-ivory/80 px-8 pt-5 pb-3 backdrop-blur-md backdrop-saturate-150 dark:border-ink-800 dark:bg-ink-900/80">
+      <div className="sticky top-0 z-20 -mx-8 mb-5 border-b border-ink-200/70 bg-ivory/80 px-8 pt-5 pb-3 backdrop-blur-md backdrop-saturate-150 dark:border-ink-800 dark:bg-ink-900/80">
         <div className="mb-3 flex items-baseline justify-between">
           <h1 className="text-2xl font-semibold tracking-tight">Notes</h1>
           {total !== null && total > 0 && (
@@ -335,9 +376,9 @@ function NotesView() {
       <EditNoteModal note={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog
         open={deleting !== null}
-        title="Delete note?"
-        message="This note will be permanently deleted. This cannot be undone."
-        confirmLabel="Delete"
+        title="Move this note to Trash?"
+        message="You can restore it from Trash."
+        confirmLabel="Move to Trash"
         danger
         busy={busy}
         onConfirm={() => void confirmDelete()}
@@ -379,47 +420,48 @@ function EmptyState({ filtering, hasAnyNotes, onClear }: { filtering: boolean; h
 
 function EditNoteModal({ note, onClose }: { note: Note | null; onClose: () => void }) {
   const { tags } = useTags();
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [tagIds, setTagIds] = useState<string[]>([]);
+  const { settings } = useSettings();
+  const autosave = settings?.autosave ?? true;
+  const { session, state } = useNoteSession(note, autosave);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const toolbarRef = useRef<RichToolbarHandle>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
 
   useEffect(() => {
-    if (note) {
-      setTitle(note.title);
-      setContent(note.content);
-      setTagIds(note.tags.map((t) => t.id));
-      setError(null);
-      setConfirmDiscard(false);
-    }
+    setError(null);
+    setConfirmDiscard(false);
   }, [note]);
 
-  if (!note) return null;
+  // Deleted elsewhere with nothing unsaved here. Otherwise SessionProblem asks.
+  const gone = state?.problem?.kind === "gone" && !state.dirty;
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const original = note.tags.map((t) => t.id).sort().join(",");
-  const dirty = title !== note.title || content !== note.content || [...tagIds].sort().join(",") !== original;
+  if (!session || !state) return null;
+  const { value, dirty, saving, problem } = state;
 
-  const save = async () => {
-    if (!content.trim()) {
-      setError("A note cannot be empty.");
-      return;
-    }
-    setSaving(true);
+  const saveAndClose = async () => {
+    if (await session.flush()) onClose();
+  };
+  const discard = () => {
+    session.close();
+    onClose();
+  };
+  const tryClose = () => {
+    if (!dirty) onClose();
+    else if (autosave && !problem) void saveAndClose();
+    else setConfirmDiscard(true);
+  };
+  const keepAsNew = async () => {
     try {
-      await noteService.update(note.id, title, content, tagIds);
-      onClose();
+      await noteService.create(value);
+      discard();
     } catch (e) {
       setError(errorMessage(e));
-    } finally {
-      setSaving(false);
     }
   };
-
-  const tryClose = () => (dirty ? setConfirmDiscard(true) : onClose());
 
   return (
     <Modal open title="Edit note" onClose={tryClose} width="max-w-2xl">
@@ -427,15 +469,16 @@ function EditNoteModal({ note, onClose }: { note: Note | null; onClose: () => vo
         onKeyDown={(e) => {
           if (e.ctrlKey && e.key === "Enter") {
             e.preventDefault();
-            void save();
+            void saveAndClose();
           }
         }}
       >
         <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          value={value.title}
+          onChange={(e) => session.change((v) => ({ ...v, title: e.target.value }))}
           maxLength={120}
-          placeholder={noteTitle(content) === "Untitled" ? "Note name (optional)" : noteTitle(content)}
+          spellCheck={settings?.spellcheck ?? true}
+          placeholder={noteTitle(value.content) === "Untitled" ? "Note name (optional)" : noteTitle(value.content)}
           aria-label="Note name"
           className="input mb-3 w-full text-base font-semibold placeholder:font-normal"
         />
@@ -445,18 +488,21 @@ function EditNoteModal({ note, onClose }: { note: Note | null; onClose: () => vo
           </div>
           <div className="px-3 py-2">
             <RichEditor
-              value={content}
-              onChange={setContent}
+              key={session.id}
+              noteId={session.id}
+              toolbar={toolbarRef}
+              value={value.content}
+              onChange={(content) => session.change((v) => ({ ...v, content }))}
               className="h-72"
               onImageError={setError}
               onEditor={setEditor}
-              onLinkRequest={() => toolbarRef.current?.openLink()}
             />
           </div>
         </div>
         <div className="mt-3">
-          <TagSelector tags={tags} selected={tagIds} onChange={setTagIds} />
+          <TagSelector tags={tags} selected={value.tagIds} onChange={(tagIds) => session.change((v) => ({ ...v, tagIds }))} />
         </div>
+        {problem && <SessionProblem className="mt-3" problem={problem} session={session} onKeepAsNew={() => void keepAsNew()} onClose={discard} />}
         {error && (
           <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
             {error}
@@ -464,25 +510,48 @@ function EditNoteModal({ note, onClose }: { note: Note | null; onClose: () => vo
         )}
         {confirmDiscard ? (
           <div className="mt-4 flex items-center justify-end gap-2 rounded-lg bg-ink-100 p-2 dark:bg-ink-800">
-            <span className="mr-auto pl-1 text-sm">Discard your changes?</span>
+            <span className="mr-auto pl-1 text-sm">Discard your unsaved changes?</span>
             <button type="button" className="btn-secondary" onClick={() => setConfirmDiscard(false)} autoFocus>
               Keep editing
             </button>
-            <button type="button" className="btn-danger" onClick={onClose}>
+            <button type="button" className="btn-danger" onClick={discard}>
               Discard
             </button>
           </div>
         ) : (
           <div className="mt-4 flex items-center justify-end gap-2">
-            <span className="mr-auto text-xs text-ink-500">
-              <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Enter</kbd> to save
+            <span className="mr-auto text-xs text-ink-500" role="status">
+              {!autosave ? (
+                <>
+                  <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Enter</kbd> to save
+                </>
+              ) : problem ? (
+                "Not saved"
+              ) : dirty ? (
+                "Saving…"
+              ) : (
+                "All changes saved"
+              )}
             </span>
-            <button type="button" className="btn-secondary" onClick={tryClose}>
-              Cancel
-            </button>
-            <button type="button" className="btn-primary" onClick={() => void save()} disabled={saving || !dirty}>
-              {saving ? "Saving…" : "Save changes"}
-            </button>
+            {state.changed && !problem && (
+              <button type="button" className="btn-ghost" onClick={() => session.revert()} title="Go back to the note as it was when you opened it">
+                Revert changes
+              </button>
+            )}
+            {autosave ? (
+              <button type="button" className="btn-primary" onClick={tryClose}>
+                Done
+              </button>
+            ) : (
+              <>
+                <button type="button" className="btn-secondary" onClick={tryClose}>
+                  Cancel
+                </button>
+                <button type="button" className="btn-primary" onClick={() => void saveAndClose()} disabled={saving || !dirty}>
+                  {saving ? "Saving…" : "Save changes"}
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
