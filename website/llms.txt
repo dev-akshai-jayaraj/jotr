@@ -14,5 +14,5 @@
 ## Links
 
 - [Website](https://jotr.pflabs.in/)
-- [Download](https://github.com/dev-akshai-jayaraj/jotr/releases/latest)
+- [Download from Microsoft Store](https://apps.microsoft.com/detail/9p2x8g0fxx8v?hl=en-GB&gl=IN)
 - [Probably Fine Labs](https://www.pflabs.in)
