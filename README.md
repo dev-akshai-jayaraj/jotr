@@ -5,6 +5,8 @@
 A lightweight Windows tray utility for capturing notes instantly with a global shortcut.
 Built per [app.md](app.md): Tauri 2 + React/TypeScript + Tailwind, with all SQLite access in Rust.
 
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Prerequisites
 
 - Node.js 20+
