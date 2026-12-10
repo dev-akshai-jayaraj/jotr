@@ -14,5 +14,5 @@
 ## Links
 
 - [Website](https://jotr.pflabs.in/)
-- [Download from Microsoft Store](https://apps.microsoft.com/detail/9p2x8g0fxx8v?hl=en-GB&gl=IN)
+- [Download from Microsoft Store](https://apps.microsoft.com/detail/9P2X8G0FXX8V)
 - [Probably Fine Labs](https://www.pflabs.in)
